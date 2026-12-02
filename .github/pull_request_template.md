@@ -15,3 +15,4 @@
 - [ ] No personal data: no certificate names, e-mails, team ids or absolute paths of my machine
 - [ ] `CHANGELOG.md` updated under "Unreleased" (for user-visible changes)
 - [ ] Docs updated (README, `docs/`) if behavior changed
+- [ ] `README.pt-BR.md` updated together with `README.md` (if the README changed)
