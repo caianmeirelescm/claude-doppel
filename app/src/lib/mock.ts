@@ -20,6 +20,8 @@ import type {
   BuildResult,
   BuildStep,
   Check,
+  CliInstallStatus,
+  CliLinkState,
   CreateInstanceRequest,
   DoctorReport,
   EditInstanceRequest,
@@ -226,6 +228,12 @@ export interface MockControl {
   failSetup: ApiError | null;
   /** When set, `setup_local_signing` waits for it (to inspect the "working" state). */
   holdSetup: Promise<void> | null;
+  /** What `~/.local/bin/doppel` is at the start (`reset` puts it back to not installed). */
+  cliLink: CliLinkState;
+  /** Whether `~/.local/bin` is on the PATH. */
+  cliOnPath: boolean;
+  /** Whether the mock app ships the command. */
+  cliAvailable: boolean;
   /** Apps `login_plan` lists (labels; the official one is `Claude (official app)`); `null` is the default list. */
   running: string[] | null;
 }
@@ -259,6 +267,9 @@ class MockBackend {
       failSetup: null,
       holdSetup: null,
       running: null,
+      cliLink: { state: "not_installed" },
+      cliOnPath: true,
+      cliAvailable: true,
     };
     this.reset(scenario);
   }
@@ -273,6 +284,9 @@ class MockBackend {
     this.control.failSetup = null;
     this.control.holdSetup = null;
     this.control.running = null;
+    this.control.cliLink = { state: "not_installed" };
+    this.control.cliOnPath = true;
+    this.control.cliAvailable = true;
     this.baseError = null;
     this.claude =
       scenario === "claude-missing"
@@ -480,12 +494,59 @@ class MockBackend {
         return this.signing();
       case "setup_local_signing":
         return this.setupSigning(Boolean(args.renew));
+      case "cli_install_status":
+        return this.cliStatus();
+      case "install_cli":
+        return this.installCli(Boolean(args.replace));
+      case "uninstall_cli":
+        return this.uninstallCli();
       default:
         throw err(
           "failed",
           `The mock backend does not know the command ${command}.`,
         );
     }
+  }
+
+  private cliStatus(): CliInstallStatus {
+    const c = this.control;
+    return {
+      available: c.cliAvailable,
+      unavailable_reason: c.cliAvailable
+        ? null
+        : "This copy of Doppel for Claude does not include the command line tool (it is a development build).",
+      link_path: "~/.local/bin/doppel",
+      bin_dir: "~/.local/bin",
+      target: c.cliAvailable
+        ? "/Applications/Doppel for Claude.app/Contents/MacOS/doppel"
+        : null,
+      link: { ...c.cliLink },
+      on_path: c.cliOnPath,
+    };
+  }
+
+  private installCli(replace: boolean): CliInstallStatus {
+    const link = this.control.cliLink;
+    if (!this.control.cliAvailable)
+      throw err("invalid", "This copy cannot install the command.");
+    if (link.state === "blocked")
+      throw err(
+        "invalid",
+        "~/.local/bin/doppel already exists and is not a link, so Doppel will not overwrite it. Move or delete it and try again.",
+      );
+    if (link.state === "points_elsewhere" && !replace)
+      throw err(
+        "invalid",
+        `~/.local/bin/doppel is a link to ${link.target}. Choose Replace to point it at this app instead.`,
+      );
+    this.control.cliLink = { state: "installed" };
+    return this.cliStatus();
+  }
+
+  private uninstallCli(): CliInstallStatus {
+    if (this.control.cliLink.state === "installed")
+      this.control.cliLink = { state: "not_installed" };
+    return this.cliStatus();
   }
 
   private signing(): SigningStatus {

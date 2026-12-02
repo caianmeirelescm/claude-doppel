@@ -5,6 +5,7 @@
   import type { DoctorReport, SigningIdentity } from "../lib/api";
   import { errorText, useStore } from "../lib/store.svelte";
   import { strings } from "../lib/strings";
+  import CliInstall from "./CliInstall.svelte";
   import Icon from "./Icon.svelte";
   import SigningSetup from "./SigningSetup.svelte";
   import Toggle from "./Toggle.svelte";
@@ -301,6 +302,11 @@
     {#if store.outdated.length === 0}
       <p class="hint">{t.updateAllNone}</p>
     {/if}
+  </section>
+
+  <section class="panel section" aria-labelledby="{uid}-cli">
+    <h2 id="{uid}-cli">{strings.cli.title}</h2>
+    <CliInstall />
   </section>
 
   <section class="panel section" aria-labelledby="{uid}-doctor">

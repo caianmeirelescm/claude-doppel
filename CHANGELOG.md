@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com), and the
+project uses [Semantic Versioning](https://semver.org).
+
+## [Unreleased]
+
+First public version (0.1.0), macOS only.
+
+### Added
+
+- Desktop app (Tauri 2, Rust, Svelte) to create, edit, rebuild and delete Claude Desktop instances: grid of
+  instances with status, create and edit sheet with a live icon preview, progress while building, delete with or
+  without the data folder, import of a hand-made copy, welcome screen when Claude Desktop is missing, settings,
+  diagnostics and an About page.
+- `doppel` command line tool: `list`, `create`, `edit`, `rebuild`, `delete`, `adopt`, `open`, `quit`, `login`,
+  `doctor`, `signing` and `settings`, with `--json` output for scripts and documented exit codes.
+- Instances built as APFS clones of the installed Claude app, with their own bundle identifier, display name, icon
+  and `--user-data-dir`.
+- Small compiled launcher that offers to rebuild an instance when the installed Claude app is newer (update,
+  not now, skip this version), configurable per instance.
+- Icon editor: color presets that recolor the Claude star, custom colors, your own image, and a badge.
+- Code signing with a self-signed local certificate, "Doppel Local Signing", created on request on the user's Mac;
+  an Apple Development certificate can be chosen instead, and ad-hoc signing is a last resort. The signing recipe
+  keeps macOS privacy permissions across rebuilds.
+- Entitlements derived from the installed Claude app (including virtualization for Cowork), without the keys bound
+  to Anthropic's developer team.
+- Guided sign-in that closes the other Claude apps so the `claude://` callback reaches the right instance.
+- Optional separate Claude Code and Cowork settings folder per instance (`CLAUDE_CONFIG_DIR`).
+- "Install `doppel` command" in Settings: a symbolic link `~/.local/bin/doppel` to the command line tool inside the
+  app.
+- `.app` and `.dmg` packaging, and a GitHub Actions release workflow that builds them on a version tag and attaches
+  them to a draft release.
+- Documentation: README, contributing guide, security policy, architecture and porting notes, signing notes, issue
+  and pull request templates.
+
+### Known limitations
+
+- Cowork inside instances has not been verified end to end.
+- Releases are not notarized yet.

@@ -1,0 +1,81 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please do not include personal data: remove names, e-mail addresses, certificate names and
+        absolute paths that contain your user name. Security problems go to
+        [a private advisory](https://github.com/caianmeirelescm/claude-doppel/security/advisories/new), not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What did you do, what did you expect, what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: false
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it happen
+      options:
+        - The app (GUI)
+        - The doppel command line
+        - An instance (after it was created)
+        - Building from source
+        - Release / dmg
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: doppel_version
+    attributes:
+      label: Doppel for Claude version
+      description: Run `doppel --version`, or see Settings > About.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: claude_version
+    attributes:
+      label: Claude Desktop version
+      description: In Claude, Claude > About Claude.
+    validations:
+      required: false
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and chip
+      placeholder: "macOS 15.1, Apple Silicon"
+    validations:
+      required: true
+  - type: dropdown
+    id: signing
+    attributes:
+      label: Signing identity
+      description: From `doppel signing status`.
+      options:
+        - Doppel Local Signing
+        - Another certificate
+        - Ad-hoc
+        - Not sure
+    validations:
+      required: false
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `doppel doctor`
+      description: Please check it for personal data before pasting.
+      render: text
+    validations:
+      required: false

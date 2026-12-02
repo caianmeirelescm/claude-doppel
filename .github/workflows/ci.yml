@@ -83,3 +83,8 @@ jobs:
 
       - name: Frontend tests
         run: pnpm -C app test
+
+      - name: Repository checks (versions in sync, Markdown links)
+        run: |
+          node scripts/check-versions.mjs
+          node scripts/check-links.mjs

@@ -10,6 +10,7 @@ use doppel_core::IconSpec;
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_opener::OpenerExt;
 
+use crate::cli_install::{self, CliInstallStatus};
 use crate::error::{ApiError, ApiResult, ErrorCode};
 use crate::events::{Event, EventSink};
 use crate::service;
@@ -275,4 +276,24 @@ pub async fn setup_local_signing(
         service::setup_local_signing(ctx, renew.unwrap_or(false))
     })
     .await
+}
+
+/// Where the `doppel` command stands: whether this app can install it, what `~/.local/bin/doppel` is now and
+/// whether `~/.local/bin` is on the `PATH` of a new terminal.
+#[tauri::command]
+pub async fn cli_install_status() -> ApiResult<CliInstallStatus> {
+    blocking(cli_install::current_status).await
+}
+
+/// Links `~/.local/bin/doppel` to the `doppel` inside this app. A regular file is never overwritten; a link to
+/// somewhere else is only replaced with `replace`. Only the "Install command" button calls it.
+#[tauri::command]
+pub async fn install_cli(replace: Option<bool>) -> ApiResult<CliInstallStatus> {
+    blocking(move || cli_install::install_current(replace.unwrap_or(false))).await
+}
+
+/// Removes `~/.local/bin/doppel` when it is a link to this app (or a dangling one).
+#[tauri::command]
+pub async fn uninstall_cli() -> ApiResult<CliInstallStatus> {
+    blocking(cli_install::remove_current).await
 }

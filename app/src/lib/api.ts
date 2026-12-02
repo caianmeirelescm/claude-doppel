@@ -20,6 +20,7 @@ import type {
   BuildFinished,
   BuildProgress,
   BuildResult,
+  CliInstallStatus,
   CreateInstanceRequest,
   DoctorReport,
   EditInstanceRequest,
@@ -193,6 +194,20 @@ export const signingStatus = () => call<SigningStatus>("signing_status");
  */
 export const setupLocalSigning = (renew = false) =>
   call<SetupSigningResult>("setup_local_signing", { renew });
+
+/** Whether `~/.local/bin/doppel` is linked to this app, and whether that folder is on the PATH. */
+export const cliInstallStatus = () =>
+  call<CliInstallStatus>("cli_install_status");
+
+/**
+ * Links `~/.local/bin/doppel` to the `doppel` inside this app. Rejects with `invalid` when a regular file is in
+ * the way, or when the link points elsewhere and `replace` is false. Only call it from a button.
+ */
+export const installCli = (replace = false) =>
+  call<CliInstallStatus>("install_cli", { replace });
+
+/** Removes the link when it points at this app (or nowhere). */
+export const uninstallCli = () => call<CliInstallStatus>("uninstall_cli");
 
 // ---- file pickers and links ---------------------------------------------------------------------
 
