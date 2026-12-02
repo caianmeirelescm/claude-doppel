@@ -99,6 +99,13 @@ Planned design:
 - No signing, no rebuild on update (apt updates the shared binary).
 - Community builds for other distributions can stay a best-effort fallback through `base_app_path`.
 
+## Tests on Windows today
+
+The Windows CI job compiles the whole workspace (clippy) but runs only the OS-neutral test suites (`doppel-core`,
+`doppel-icons`, `doppel-platform`, `doppel-app`). The `doppel-cli` and `doppel-launcher` tests exercise the macOS
+backend with Unix paths and app bundles. When the Windows backend lands, make those suites platform-aware (temp-dir
+paths, `cfg`-gated macOS cases) and run `cargo test --workspace` on Windows too.
+
 ## How to add a backend
 
 1. Implement `Platform` in `crates/doppel-platform/src/<os>/` and return it from `crates/doppel-cli/src/backend.rs`,
