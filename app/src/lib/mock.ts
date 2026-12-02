@@ -228,6 +228,8 @@ export interface MockControl {
   failSetup: ApiError | null;
   /** When set, `setup_local_signing` waits for it (to inspect the "working" state). */
   holdSetup: Promise<void> | null;
+  /** When set, `preview_icon` waits for it (to inspect the loading state of the preview). */
+  holdPreview: Promise<void> | null;
   /** What `~/.local/bin/doppel` is at the start (`reset` puts it back to not installed). */
   cliLink: CliLinkState;
   /** Whether `~/.local/bin` is on the PATH. */
@@ -266,6 +268,7 @@ class MockBackend {
       picks: {},
       failSetup: null,
       holdSetup: null,
+      holdPreview: null,
       running: null,
       cliLink: { state: "not_installed" },
       cliOnPath: true,
@@ -283,6 +286,7 @@ class MockBackend {
     this.control.picks = {};
     this.control.failSetup = null;
     this.control.holdSetup = null;
+    this.control.holdPreview = null;
     this.control.running = null;
     this.control.cliLink = { state: "not_installed" };
     this.control.cliOnPath = true;
@@ -476,6 +480,7 @@ class MockBackend {
       case "list_presets":
         return PRESETS.map((p) => ({ ...p }));
       case "preview_icon":
+        await this.control.holdPreview;
         return this.preview(args.spec as IconSpec);
       case "pick_base_app":
         return this.pickBase(args.path as string);

@@ -24,6 +24,8 @@
 
   let preview = $state<string | null>(null);
   let previewFailed = $state(false);
+  // True from the moment the icon changes until its new preview arrives (or fails).
+  let previewLoading = $state(false);
   let sequence = 0;
 
   const badgeProblem = $derived(badgeError(draft.badge));
@@ -38,9 +40,11 @@
     if (!wanted) {
       preview = null;
       previewFailed = false;
+      previewLoading = false;
       return;
     }
     const mine = ++sequence;
+    previewLoading = true;
     const timer = setTimeout(async () => {
       try {
         const url = await api.previewDataUrl(wanted);
@@ -50,6 +54,8 @@
         }
       } catch {
         if (mine === sequence) previewFailed = true;
+      } finally {
+        if (mine === sequence) previewLoading = false;
       }
     }, 180);
     return () => clearTimeout(timer);
@@ -168,12 +174,19 @@
     </div>
 
     <figure class="preview">
-      <div class="stage" aria-live="polite">
+      <div class="stage" class:loading={previewLoading} aria-live="polite">
         {#if spec && preview && !previewFailed}
           <InstanceIcon src={preview} name={t.previewAlt} size={112} />
         {:else}
           <div class="blank" role="img" aria-label={t.previewAlt}>
-            {#if previewFailed}<span class="small">{t.previewFailed}</span>{/if}
+            {#if previewFailed && !previewLoading}<span class="small">
+                {t.previewFailed}
+              </span>{/if}
+          </div>
+        {/if}
+        {#if previewLoading}
+          <div class="spinner" role="status" aria-label={t.previewLoading}>
+            <span aria-hidden="true"></span>
           </div>
         {/if}
       </div>
@@ -269,6 +282,7 @@
     gap: 6px;
   }
   .stage {
+    position: relative;
     width: 140px;
     height: 140px;
     display: grid;
@@ -281,6 +295,41 @@
         16px 16px,
       var(--surface-2);
     border: 1px solid var(--border);
+  }
+  /* The previous icon stays visible, dimmed, under a spinner while the new one renders. */
+  .stage.loading > :global(:not(.spinner)) {
+    opacity: 0.45;
+    transition: opacity 120ms ease;
+  }
+  .spinner {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+  }
+  .spinner span {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .spinner span {
+      animation: pulse 1.6s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      50% {
+        opacity: 0.4;
+      }
+    }
   }
   .blank {
     width: 112px;

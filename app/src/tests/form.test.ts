@@ -206,3 +206,24 @@ describe("edit form", () => {
     expect(call?.args?.req).toEqual({ update_check: true });
   });
 });
+
+describe("icon preview", () => {
+  it("shows a spinner while the new preview renders", async () => {
+    const gate = deferred();
+    mock.control.holdPreview = gate.promise;
+    const { user } = renderApp();
+    const dialog = within(await openCreate(user));
+
+    await user.click(dialog.getByRole("button", { name: /Blue/ }));
+    expect(
+      await dialog.findByRole("status", { name: "Rendering the preview…" }),
+    ).toBeInTheDocument();
+
+    gate.release();
+    await waitFor(() =>
+      expect(
+        dialog.queryByRole("status", { name: "Rendering the preview…" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+});

@@ -154,6 +154,7 @@ export const strings = {
     preview: "Preview",
     previewAlt: "Preview of the icon",
     previewFailed: "Could not render the preview.",
+    previewLoading: "Rendering the preview…",
     updateCheck: "Check for Claude updates when opening",
     updateCheckHint:
       "When the official Claude app is newer, the instance offers to rebuild itself.",
