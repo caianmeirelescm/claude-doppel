@@ -1,0 +1,8 @@
+# Environment for everything cargo itself spawns (`cargo test`, `cargo run`, `cargo clippy`...), including the test
+# binaries and the child processes they start. It does not reach the bundled app or a `doppel` run from a shell.
+#
+# DOPPEL_TEST_NO_UI: `doppel-cli`'s notifications do nothing and the launcher's dialogs panic instead of putting
+# real windows or notifications on the screen of whoever runs the tests (cfg!(test) is not enough for the crates
+# that use `doppel-cli` as a dependency, such as `doppel-app`).
+[env]
+DOPPEL_TEST_NO_UI = "1"
