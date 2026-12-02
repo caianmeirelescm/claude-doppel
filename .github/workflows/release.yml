@@ -1,30 +1,116 @@
 name: Release
 
-# Builds "Doppel for Claude.app" and its .dmg on macOS (Apple Silicon) and attaches them to a DRAFT GitHub Release.
-# Nothing is published automatically: a maintainer reviews the draft and publishes it by hand.
-# The app is only ad-hoc signed and not notarized, so the workflow needs no secrets (see the commented
-# placeholders in the build step for the day a Developer ID is available).
+# Builds "Doppel for Claude.app" and its .dmg on macOS (Apple Silicon) and publishes a GitHub Release.
+#
+# When it runs a release:
+#   - on a push to main whose version (kept in sync by scripts/check-versions.mjs) has no `v<version>` tag yet;
+#   - on a push of a `v*` tag by hand (it must match the version, and the release must not be published yet);
+#   - workflow_dispatch on main behaves like a push to main; on any other branch it only builds and uploads the
+#     files as a workflow artifact (a dry run, nothing is published).
+# A published release is never touched again, so running the workflow twice for one version is harmless: the
+# `plan` job skips it. The tag is created by GitHub when the release is published with GITHUB_TOKEN, and events
+# created with that token do not start other workflow runs, so there is no second run for the new tag.
+#
+# The release is created as a draft, every file is uploaded and checked, and only then it is published (a failed
+# upload never leaves a published release with missing files). The app is only ad-hoc signed and not notarized, so
+# the workflow needs no secrets (see the commented placeholders in the build step for the day a Developer ID is
+# available).
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
 
 permissions:
-  contents: write # create the draft release and upload the files
+  contents: read
 
+# One release run at a time, for every ref, so a second run sees the release the first one published.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  plan:
+    name: Decide what to release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      publish: ${{ steps.plan.outputs.publish }}
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # all the tags, for scripts/release-tag-needed.mjs
+
+      - name: Work out the tag and whether to publish
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          node scripts/check-versions.mjs
+          VERSION="$(node -p "require('./app/package.json').version")"
+          BUILD=false
+          PUBLISH=false
+          TAG=""
+
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            # A tag pushed by hand. It must be the tag of this version.
+            if [ "${GITHUB_REF_NAME}" != "v${VERSION}" ]; then
+              echo "The tag ${GITHUB_REF_NAME} does not match the version ${VERSION} (expected v${VERSION})." >&2
+              exit 1
+            fi
+            TAG="${GITHUB_REF_NAME}"
+          elif [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            # main: a release is due when the version has no tag yet.
+            TAG="$(node scripts/release-tag-needed.mjs)"
+          else
+            # workflow_dispatch on another branch: build and upload a workflow artifact, never publish.
+            BUILD=true
+            TAG="v${VERSION}"
+            echo "Dry run on ${GITHUB_REF_NAME}: nothing will be published."
+          fi
+
+          if [ -n "${TAG}" ] && [ "${BUILD}" = "false" ]; then
+            # Empty when there is no release for the tag, `true` for a draft left by a failed run, `false` when
+            # published. Fail closed: an API error stops the job.
+            STATE="$(gh release list --limit 200 --json tagName,isDraft --jq ".[] | select(.tagName == \"${TAG}\") | .isDraft")"
+            if [ "${STATE}" = "false" ]; then
+              echo "${TAG} is already published. Nothing to do."
+            else
+              BUILD=true
+              PUBLISH=true
+            fi
+          elif [ -z "${TAG}" ]; then
+            echo "v${VERSION} already has a tag. Nothing to release."
+          fi
+
+          {
+            echo "build=${BUILD}"
+            echo "publish=${PUBLISH}"
+            echo "tag=${TAG}"
+            echo "version=${VERSION}"
+          } >> "$GITHUB_OUTPUT"
+          echo "build=${BUILD} publish=${PUBLISH} tag=${TAG:-none} version=${VERSION}"
+
   release:
-    name: Build and draft release (macOS arm64)
+    name: Build and release (macOS arm64)
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
+    permissions:
+      contents: write # create the release, upload the files and publish it
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      TAG: ${{ needs.plan.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
 
@@ -48,16 +134,10 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm -C app install --frozen-lockfile
 
-      - name: Read the version and check it against the tag
-        id: version
+      - name: Check the version
         run: |
           node scripts/check-versions.mjs
-          VERSION="$(node -p "require('./app/package.json').version")"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v${VERSION}" ]; then
-            echo "The tag ${GITHUB_REF_NAME} does not match the version ${VERSION} (expected v${VERSION})." >&2
-            exit 1
-          fi
+          test "v${VERSION}" = "${TAG}"
 
       # The same gates as CI. They run again here so that a release never ships from an unchecked commit.
       - name: rustfmt
@@ -78,6 +158,9 @@ jobs:
       - name: Frontend tests
         run: pnpm -C app test
 
+      - name: Release scripts tests
+        run: node --test scripts/release.test.mjs
+
       - name: Build the sidecars (doppel CLI and launcher, release profile)
         run: pnpm -C app sidecars
 
@@ -86,7 +169,7 @@ jobs:
         # secrets named below (never commit their values) and uncomment the env block. Tauri reads these variables:
         #   https://v2.tauri.app/distribute/sign/macos/
         # env:
-        #   APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}                 # base64 of the .p12
+        #   APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}                 # base64 of the certificate file
         #   APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         #   APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         #   APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -94,37 +177,102 @@ jobs:
         #   APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: pnpm -C app tauri build --bundles app,dmg
 
+      # install.sh expects these exact names (no spaces: GitHub would turn them into dots) and SHA256SUMS.txt.
       - name: Collect the release files
-        id: files
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
+          set -euo pipefail
           mkdir -p release-files
           APP="target/release/bundle/macos/Doppel for Claude.app"
           test -d "$APP"
           # `ditto` keeps symbolic links, permissions and extended attributes, which a plain zip would not.
           ditto -c -k --sequesterRsrc --keepParent "$APP" "release-files/Doppel-for-Claude_${VERSION}_aarch64.app.zip"
-          cp target/release/bundle/dmg/*.dmg release-files/
-          (cd release-files && shasum -a 256 * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          DMG="target/release/bundle/dmg/Doppel for Claude_${VERSION}_aarch64.dmg"
+          test -f "$DMG"
+          cp "$DMG" "release-files/Doppel-for-Claude_${VERSION}_aarch64.dmg"
+          (cd release-files && shasum -a 256 Doppel-for-Claude_* > SHA256SUMS.txt && cat SHA256SUMS.txt)
           ls -l release-files
 
+      # Runs the real installer against the files that are about to be published, in a temporary folder.
+      - name: Test install.sh on the release files
+        run: |
+          set -euo pipefail
+          DEST="$(mktemp -d)"
+          DOPPEL_RELEASE_DIR="$PWD/release-files" DOPPEL_VERSION="${TAG}" DOPPEL_INSTALL_DIR="$DEST" bash install.sh
+          codesign --verify --deep --strict "$DEST/Doppel for Claude.app"
+          if xattr -l "$DEST/Doppel for Claude.app" | grep -q com.apple.quarantine; then
+            echo "The installed app is quarantined." >&2
+            exit 1
+          fi
+
+      - name: Write the release notes
+        id: notes
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<'EOF'
+          Unofficial community tool. Not affiliated with, endorsed by or sponsored by Anthropic. Doppel for Claude
+          needs the official Claude Desktop app, installed from https://claude.ai/download.
+
+          **Install (Apple Silicon Macs):**
+
+          ```bash
+          curl -fsSL https://raw.githubusercontent.com/caianmeirelescm/claude-doppel/main/install.sh | bash
+          ```
+
+          The script downloads the latest release with `curl`, checks the SHA-256 checksum and installs the app in
+          Applications. Files downloaded by `curl` are not quarantined, so macOS opens the app without the
+          "unidentified developer" prompt. Read [install.sh](https://github.com/caianmeirelescm/claude-doppel/blob/main/install.sh)
+          before you run it.
+
+          **Or use the `.dmg`:** these builds are ad-hoc signed and **not notarized yet**, so macOS blocks the first
+          launch of a browser download. Go to System Settings > Privacy & Security and choose **Open Anyway**, or run
+          `xattr -dr com.apple.quarantine "/Applications/Doppel for Claude.app"`. On macOS 15 and later,
+          Control-click > Open no longer works. Do not disable Gatekeeper for your whole Mac. On an Intel Mac, build
+          from source (see the README).
+
+          `SHA256SUMS.txt` lists the checksum of every file. See the README for setup, usage and known limitations.
+          EOF
+          if node scripts/release-notes.mjs "${VERSION}" > changelog-section.md && [ -s changelog-section.md ]; then
+            { echo; echo "## What is new"; echo; cat changelog-section.md; } >> release-notes.md
+            echo "has_section=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No CHANGELOG.md section for ${VERSION}: falling back to generated notes."
+            echo "has_section=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload the files as a workflow artifact (dry run)
+        if: needs.plan.outputs.publish != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: release-files/*
+          if-no-files-found: error
+
+      # Created as a draft so that a release is only published once every file is attached.
       - name: Create or update the draft release
+        if: needs.plan.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.version.outputs.version }}
+          tag_name: ${{ env.TAG }}
           target_commitish: ${{ github.sha }}
-          name: Doppel for Claude v${{ steps.version.outputs.version }}
+          name: Doppel for Claude ${{ env.TAG }}
           draft: true
           prerelease: false
-          generate_release_notes: true
+          generate_release_notes: ${{ steps.notes.outputs.has_section != 'true' }}
           fail_on_unmatched_files: true
           files: release-files/*
-          body: |
-            Unofficial community tool. Not affiliated with, endorsed by or sponsored by Anthropic. Doppel for Claude
-            needs the official Claude Desktop app, installed from https://claude.ai/download.
+          body_path: release-notes.md
 
-            **Install:** open the `.dmg` and drag the app to Applications. These builds are ad-hoc signed and **not
-            notarized yet**, so macOS blocks the first launch. Right-click the app and choose **Open**, or go to
-            System Settings > Privacy & Security and choose **Open Anyway**. Do not disable Gatekeeper for your whole Mac.
-            The dmg is for Apple Silicon; on an Intel Mac, build from source (see the README).
-
-            Verify the download with `SHA256SUMS.txt`. See the README for setup, usage and known limitations.
+      - name: Publish the release
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ASSETS="$(gh release view "${TAG}" --json assets --jq '.assets[].name')"
+          for f in release-files/*; do
+            name="$(basename "$f")"
+            printf '%s\n' "${ASSETS}" | grep -Fxq "${name}" || { echo "Missing asset ${name} on the draft." >&2; exit 1; }
+          done
+          gh release edit "${TAG}" --draft=false --latest
+          gh release view "${TAG}" --json tagName,isDraft,url --jq '"\(.tagName) draft=\(.isDraft) \(.url)"'

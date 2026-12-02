@@ -16,7 +16,9 @@ uma por conta. O plano completo, com arquitetura, marcos (M0–M8) e verificaç�
 - Branch base: `main`. Trabalhe em `feature/<slug>` (ex.: `feature/m1-core-cli-macos`), criada de `origin/main`.
 - Mensagens de commit no formato Conventional Commits, em inglês (`feat(core): …`, `fix(launcher): …`).
 - **Nunca** faça push, abra PR, faça merge em `main`, crie tag ou release sem o OK explícito do usuário.
-- Uma tag `v*` dispara o workflow de release (a partir do M6). Não há deploy automático.
+- O workflow de release (`.github/workflows/release.yml`) **publica** uma release sozinho quando um push na `main` traz uma
+  versão (a dos três arquivos que `scripts/check-versions.mjs` confere) sem tag `v<versão>`: mergear um bump de versão é
+  publicar. Por isso, bump de versão só com OK explícito do usuário. Uma tag `v*` empurrada à mão também dispara o workflow.
 - Identidade git deste repo: conta `caianmeirelescm`, com o e-mail noreply do GitHub (já configurado no
   `.git/config` local). Não use outro e-mail.
 

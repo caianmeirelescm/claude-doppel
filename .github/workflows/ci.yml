@@ -95,3 +95,9 @@ jobs:
         run: |
           node scripts/check-versions.mjs
           node scripts/check-links.mjs
+          node --test scripts/release.test.mjs
+
+      # Runs install.sh against fake release files in temporary folders (no network, nothing in /Applications).
+      - name: install.sh tests
+        if: runner.os == 'macOS'
+        run: bash scripts/test-install.sh
