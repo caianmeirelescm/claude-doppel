@@ -46,11 +46,11 @@ pub fn find() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-#[cfg(test)]
+// The only test uses Unix paths; on Windows the whole module would be an unused import.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     #[test]
     fn lookup_order_is_apps_then_local_bin_then_path() {
         let list = candidates(
