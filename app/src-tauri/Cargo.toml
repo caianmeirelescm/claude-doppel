@@ -1,0 +1,20 @@
+[package]
+name = "doppel-app"
+description = "Doppel for Claude desktop app (Tauri backend)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+# The `_lib` suffix keeps the library name distinct from the binary name (a Windows linker quirk, see
+# https://github.com/rust-lang/cargo/issues/8519).
+name = "doppel_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+tauri.workspace = true

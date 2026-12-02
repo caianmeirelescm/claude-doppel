@@ -25,6 +25,9 @@ uma por conta. O plano completo, com arquitetura, marcos (M0–M8) e verificaç�
   `export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"`.
 - Frontend: `pnpm install --frozen-lockfile` dentro de `app/` (a partir do M0).
 - Toda worktree nova precisa desses dois passos antes dos gates.
+- `app/src-tauri` embute `app/dist` em tempo de compilação (`tauri::generate_context!`). A pasta fica no git
+  com um `.gitkeep`, então `cargo clippy/test --workspace` funcionam num checkout limpo sem buildar o frontend;
+  `pnpm -C app build` (ou `pnpm -C app tauri build`) preenche a pasta com o bundle real.
 
 ## Quality gates
 

@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/doppel-core",
+    "crates/doppel-icons",
+    "crates/doppel-platform",
+    "crates/doppel-launcher",
+    "crates/doppel-cli",
+    "app/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/caianmeirelescm/claude-doppel"
+rust-version = "1.85"
+
+[workspace.dependencies]
+# Internal crates
+doppel-core = { path = "crates/doppel-core" }
+doppel-icons = { path = "crates/doppel-icons" }
+doppel-platform = { path = "crates/doppel-platform" }
+
+# Shared third-party crates
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-build = { version = "2", features = [] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
