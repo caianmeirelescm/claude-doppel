@@ -8,3 +8,15 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+doppel-core.workspace = true
+plist = "1.8.0"
+
+# Native dialogs. Linux has no official Claude Desktop, so the launcher falls back to stderr there.
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+rfd = { version = "0.17.2", default-features = false, features = ["common-controls-v6"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3.27.0"
