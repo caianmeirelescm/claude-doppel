@@ -416,6 +416,52 @@ impl Instance {
     }
 }
 
+/// What the store remembers about an instance that was deleted while its login and data were kept.
+///
+/// The record holds everything needed to register the instance again with the same slug, bundle id and data
+/// directory (the same bundle id keeps the macOS privacy permissions, the same data directory keeps the login).
+/// It never points at the deleted app: that went to the Trash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptProfile {
+    /// Id the instance had.
+    pub id: Uuid,
+    /// Display name the instance had.
+    pub name: String,
+    /// Slug the instance had.
+    pub slug: String,
+    /// Bundle identifier the instance had.
+    pub bundle_id: String,
+    /// The data directory that was kept.
+    pub data_dir: PathBuf,
+    /// Icon the instance had.
+    pub icon: IconSpec,
+    /// `CLAUDE_CONFIG_DIR` the instance had, if isolated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_config_dir: Option<PathBuf>,
+    /// Whether the instance checked for updates on open.
+    pub update_check: bool,
+    /// When the instance was deleted (RFC 3339 in the store).
+    pub deleted_at: DateTime<Utc>,
+}
+
+impl KeptProfile {
+    /// The record of `instance`, deleted at `deleted_at`.
+    #[must_use]
+    pub fn of(instance: &Instance, deleted_at: DateTime<Utc>) -> Self {
+        Self {
+            id: instance.id,
+            name: instance.name.clone(),
+            slug: instance.slug.clone(),
+            bundle_id: instance.bundle_id.clone(),
+            data_dir: instance.data_dir.clone(),
+            icon: instance.icon.clone(),
+            claude_config_dir: instance.claude_config_dir.clone(),
+            update_check: instance.update_check,
+            deleted_at,
+        }
+    }
+}
+
 /// Where a new instance lives on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Placement {

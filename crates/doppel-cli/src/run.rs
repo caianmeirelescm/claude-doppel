@@ -5,8 +5,8 @@ use std::io::{self, BufRead, IsTerminal, Write};
 use doppel_core::BuildStep;
 
 use crate::args::{
-    AdoptArgs, Cli, Command, CreateArgs, DeleteArgs, EditArgs, IconArgs, InstanceArg, LoginArgs,
-    RebuildArgs, SettingsCommand, SigningCommand, SigningSetupArgs,
+    AdoptArgs, Cli, Command, CreateArgs, DeleteArgs, EditArgs, IconArgs, InstanceArg, KeptArg,
+    LoginArgs, RebuildArgs, RestoreArgs, SettingsCommand, SigningCommand, SigningSetupArgs,
 };
 use crate::context::Context;
 use crate::error::{CliError, EXIT_FAILURE, Result};
@@ -14,7 +14,7 @@ use crate::icon::{self, IconChoice};
 use crate::ops::edit::{BadgeChange, ConfigDirChange, EditRequest};
 use crate::ops::rebuild::{RebuildOptions, Selector};
 use crate::ops::{
-    self, adopt, create, delete, doctor, edit, list, login, rebuild, settings, signing,
+    self, adopt, create, delete, doctor, edit, list, login, rebuild, restore, settings, signing,
 };
 use crate::render;
 
@@ -23,12 +23,15 @@ use crate::render;
 pub fn run(cli: Cli) -> Result<u8> {
     let ctx = Context::open(cli.global.options())?;
     match cli.command {
+        Command::List(args) if args.kept => cmd_list_kept(&ctx, args.json),
         Command::List(args) => cmd_list(&ctx, args.json),
         Command::Create(args) => cmd_create(&ctx, args),
         Command::Edit(args) => cmd_edit(&ctx, args),
         Command::Rebuild(args) => cmd_rebuild(&ctx, &args),
         Command::Delete(args) => cmd_delete(&ctx, &args),
         Command::Adopt(args) => cmd_adopt(&ctx, &args),
+        Command::Restore(args) => cmd_restore(&ctx, &args),
+        Command::Forget(args) => cmd_forget(&ctx, &args),
         Command::Open(args) => cmd_open(&ctx, &args),
         Command::Quit(args) => cmd_quit(&ctx, &args),
         Command::Login(args) => cmd_login(&ctx, &args),
@@ -100,6 +103,16 @@ fn cmd_list(ctx: &Context, json: bool) -> Result<u8> {
         if report.base_version.is_none() {
             eprintln!("note: {}", crate::error::BASE_MISSING_MESSAGE);
         }
+    }
+    Ok(0)
+}
+
+fn cmd_list_kept(ctx: &Context, json: bool) -> Result<u8> {
+    let entries = restore::kept(ctx)?;
+    if json {
+        println!("{}", to_json(&entries)?);
+    } else {
+        println!("{}", render::kept(&entries));
     }
     Ok(0)
 }
@@ -274,6 +287,38 @@ fn cmd_delete(ctx: &Context, args: &DeleteArgs) -> Result<u8> {
         } else {
             String::new()
         }
+    );
+    if outcome.kept_profile.is_some() {
+        println!(
+            "Bring it back with the same login and permissions: `doppel restore {}`.",
+            outcome.instance.slug
+        );
+    }
+    Ok(0)
+}
+
+fn cmd_restore(ctx: &Context, args: &RestoreArgs) -> Result<u8> {
+    let outcome = restore::restore(
+        ctx,
+        &args.instance,
+        args.name.as_deref(),
+        &mut progress_printer(),
+    )?;
+    print_warnings(&outcome.warnings);
+    let instance = &outcome.instance;
+    println!("Restored {:?} (slug {}).", instance.name, instance.slug);
+    println!("  app:   {}", instance.app_path.display());
+    println!("  data:  {} (unchanged)", instance.data_dir.display());
+    println!("  bundle id kept: {}", instance.bundle_id);
+    Ok(0)
+}
+
+fn cmd_forget(ctx: &Context, args: &KeptArg) -> Result<u8> {
+    let profile = restore::forget(ctx, &args.instance)?;
+    println!("Forgot {:?}; it can no longer be restored.", profile.name);
+    println!(
+        "Its data folder was not touched and is still at {} (if it exists). Move it to the Trash yourself if you do not need it.",
+        profile.data_dir.display()
     );
     Ok(0)
 }

@@ -23,11 +23,13 @@ import type {
   CliInstallStatus,
   CliLinkState,
   CreateInstanceRequest,
+  DeleteResult,
   DoctorReport,
   EditInstanceRequest,
   IconSpec,
   InstanceList,
   InstanceView,
+  KeptProfile,
   LoginPlan,
   LocalSigningState,
   LoginResult,
@@ -246,6 +248,7 @@ class MockBackend {
   private claude: { path: string; version: string } | null = null;
   private baseError: string | null = null;
   private instances: InstanceView[] = [];
+  private kept: KeptProfile[] = [];
   private settings: SettingsView = {
     base_app_path: null,
     signing: "doppel-local",
@@ -323,6 +326,7 @@ class MockBackend {
       { name: "Sample Code Signing", sha1: "B".repeat(40) },
     ];
     this.instances = scenario === "empty" ? [] : this.samples();
+    this.kept = [];
   }
 
   private samples(): InstanceView[] {
@@ -458,6 +462,15 @@ class MockBackend {
         return this.rebuildOutdated();
       case "delete_instance":
         return this.remove(args.key as string, Boolean(args.keepData));
+      case "list_kept_profiles":
+        return this.kept.map((k) => ({ ...k }));
+      case "restore_kept_profile":
+        return this.restoreKept(
+          args.key as string,
+          (args.name as string | null) ?? undefined,
+        );
+      case "forget_kept_profile":
+        return this.forgetKept(args.key as string);
       case "open_instance":
         this.find(args.key as string).running = true;
         return undefined;
@@ -741,10 +754,18 @@ class MockBackend {
   ): Promise<BuildResult> {
     const current = this.find(key);
     this.check(req, current.id);
+    // The name, the icon and the Claude Code folder are written into the app, so they rebuild it; the update
+    // check only lives in the store.
+    const dirChange = req.claude_config_dir;
+    const dirChanged =
+      (dirChange?.action === "set" &&
+        dirChange.path !== current.claude_config_dir) ||
+      (dirChange?.action === "clear" && current.claude_config_dir !== null);
     const changesApp =
       (req.name !== undefined && req.name.trim() !== current.name) ||
       (req.icon !== undefined &&
-        JSON.stringify(req.icon) !== JSON.stringify(current.icon));
+        JSON.stringify(req.icon) !== JSON.stringify(current.icon)) ||
+      dirChanged;
     const apply = (): BuildResult => {
       if (req.name !== undefined) current.name = req.name.trim();
       if (req.icon) current.icon = req.icon;
@@ -854,12 +875,100 @@ class MockBackend {
     return { items };
   }
 
-  private remove(key: string, keepData: boolean): void {
+  private remove(key: string, keepData: boolean): DeleteResult {
     const current = this.find(key);
     if (current.running)
       throw err("running", `${current.name} is running. Close it first.`);
     this.instances = this.instances.filter((i) => i.id !== current.id);
-    void keepData;
+    if (!keepData) return { data_kept: false, restorable: false };
+    this.kept = this.kept.filter(
+      (k) => k.id !== current.id && k.slug !== current.slug,
+    );
+    this.kept.push({
+      id: current.id,
+      name: current.name,
+      slug: current.slug,
+      bundle_id: current.bundle_id,
+      data_dir: current.data_dir,
+      data_exists: true,
+      icon: current.icon,
+      claude_config_dir: current.claude_config_dir,
+      update_check: current.update_check,
+      deleted_at: new Date().toISOString(),
+    });
+    return { data_kept: true, restorable: true };
+  }
+
+  /** Test/demo control: a deleted instance whose data was kept (the folder can be marked as gone). */
+  addKept(name: string, extra: Partial<KeptProfile> = {}): KeptProfile {
+    const slug = slugify(name);
+    const profile: KeptProfile = {
+      id: crypto.randomUUID(),
+      name,
+      slug,
+      bundle_id: `com.anthropic.claudefordesktop.doppel.${slug}`,
+      data_dir: `~/Library/Application Support/Claude-${slug}`,
+      data_exists: true,
+      icon: { type: "preset", bg: "#7B5CD6", star: "#FFFFFF" },
+      claude_config_dir: null,
+      update_check: true,
+      deleted_at: new Date().toISOString(),
+      ...extra,
+    };
+    this.kept.push(profile);
+    return { ...profile };
+  }
+
+  private findKept(key: string): KeptProfile {
+    const found =
+      this.kept.find((k) => k.id === key) ??
+      this.kept.find((k) => k.slug === key) ??
+      this.kept.find((k) => k.name.toLowerCase() === key.toLowerCase());
+    if (!found) throw err("not_found", `No instance matches ${key}.`);
+    return found;
+  }
+
+  private async restoreKept(key: string, name?: string): Promise<BuildResult> {
+    this.requireClaude();
+    const profile = this.findKept(key);
+    if (!profile.data_exists)
+      throw err(
+        "invalid",
+        `The data folder of “${profile.name}” is gone (${profile.data_dir}), so there is nothing to restore. Forget it, or create a new instance.`,
+      );
+    this.check({ name: name ?? profile.name });
+    if (this.instances.length >= this.settings.max_instances)
+      throw err(
+        "invalid",
+        `You already have the maximum of ${this.settings.max_instances} instances.`,
+      );
+    return this.build(key, "restore", () => {
+      const instance: InstanceView = {
+        id: profile.id,
+        name: (name ?? profile.name).trim(),
+        slug: profile.slug,
+        bundle_id: profile.bundle_id,
+        app_path: `~/Applications/${(name ?? profile.name).trim()}.app`,
+        data_dir: profile.data_dir,
+        built_from_version: this.claude?.version ?? null,
+        base_version: this.claude?.version ?? null,
+        skipped_version: null,
+        status: "up_to_date",
+        status_detail: null,
+        update_check: profile.update_check,
+        claude_config_dir: profile.claude_config_dir,
+        icon: profile.icon,
+        running: false,
+      };
+      this.instances.push(instance);
+      this.kept = this.kept.filter((k) => k.id !== profile.id);
+      return { instance: { ...instance }, warnings: [], rebuilt: true };
+    });
+  }
+
+  private forgetKept(key: string): void {
+    const profile = this.findKept(key);
+    this.kept = this.kept.filter((k) => k.id !== profile.id);
   }
 
   private plan(key: string): LoginPlan {

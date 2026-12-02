@@ -64,6 +64,7 @@ export const strings = {
     newInstance: "New instance",
     newMenu: "More ways to add an instance",
     importCopy: "Import an existing copy…",
+    restoreDeleted: "Restore a deleted instance…",
     updateAll: "Update all outdated",
     updateAllCount: (n: number) => `Update all outdated (${n})`,
     limitTooltip: (n: number, max: number) =>
@@ -161,7 +162,7 @@ export const strings = {
     advanced: "Advanced",
     configDir: "Separate Claude Code settings folder",
     configDirHint:
-      "Gives this instance its own Claude Code and Cowork settings instead of sharing ~/.claude. Leave empty to share.",
+      "Gives this instance its own Claude Code and Cowork settings instead of sharing ~/.claude. Leave empty to share. Changing it rebuilds the instance, so close it first.",
     configDirPlaceholder: "~/.claude-work",
     create: "Create instance",
     saveChanges: "Save changes",
@@ -184,7 +185,7 @@ export const strings = {
       `The ${name} app will be moved to the Trash. You can put it back from there.`,
     dataLabel: "Also delete login and data",
     dataKeep: (dir: string) =>
-      `Your login and data stay in ${dir}, so you can create the instance again later.`,
+      `Your login and data stay in ${dir}. You can bring the instance back later from New instance ▾ → Restore a deleted instance.`,
     dataDelete: (dir: string) =>
       `The login, chats and settings stored in ${dir} will also go to the Trash.`,
     confirm: "Delete",
@@ -219,6 +220,30 @@ export const strings = {
     failed: "The copy could not be imported.",
     close: "Close",
     pickTitle: "Importing…",
+  },
+
+  restore: {
+    title: "Restore a deleted instance",
+    lead: "These instances were deleted with their login and data kept. Restoring one builds the app again with the same bundle id and data folder, so you are still signed in and macOS keeps its privacy permissions.",
+    deletedOn: (date: string) => `Deleted ${date}`,
+    folder: (dir: string) => `Data folder: ${dir}`,
+    folderMissing:
+      "The data folder is gone, so this one can only be forgotten.",
+    restore: "Restore",
+    restoreAria: (name: string) => `Restore ${name}`,
+    forget: "Forget",
+    forgetAria: (name: string) => `Forget ${name}`,
+    forgetHint:
+      "Forget removes the entry from this list only. The data folder stays on disk; delete it yourself if you do not need it.",
+    working: (name: string) => `Restoring ${name}…`,
+    nameLabel: "Name for the restored instance",
+    nameHint:
+      "The old name cannot be used (it is taken or not allowed). Choose another one; the login and data are not affected.",
+    empty: "There are no deleted instances to restore.",
+    failed: "The instance could not be restored.",
+    close: "Close",
+    limit: (n: number, max: number) =>
+      `You have reached the limit of ${max} instances (${n}/${max}). Delete one or raise the limit in Settings.`,
   },
 
   settings: {
@@ -346,6 +371,11 @@ export const strings = {
     updated: (name: string) => `${name} was updated.`,
     rebuilt: (name: string) => `${name} was rebuilt.`,
     deleted: (name: string) => `${name} was deleted.`,
+    deletedKept: (name: string) =>
+      `${name} was deleted. Its login and data are kept: restore it from New instance ▾ → Restore a deleted instance.`,
+    restored: (name: string) => `${name} was restored.`,
+    forgotten: (name: string, dir: string) =>
+      `${name} was forgotten. Its data folder is still in ${dir}.`,
     opened: (name: string) => `Opening ${name}…`,
     quit: (name: string) => `${name} was asked to quit.`,
     withWarnings: (n: number) =>

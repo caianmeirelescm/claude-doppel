@@ -1,6 +1,6 @@
 //! `doppel delete`: remove an instance, its app and (unless kept) its data.
 
-use doppel_core::Instance;
+use doppel_core::{Instance, KeptProfile};
 
 use crate::context::Context;
 use crate::error::Result;
@@ -13,13 +13,17 @@ pub struct DeleteOutcome {
     pub instance: Instance,
     /// Whether the data directory was kept.
     pub data_kept: bool,
+    /// The record that lets the instance be restored with `doppel restore`: set when the data directory was kept
+    /// and exists (an instance that never started has no data to keep).
+    pub kept_profile: Option<KeptProfile>,
 }
 
 /// Deletes the instance identified by `key` (id, slug or name).
 ///
 /// The app (and the data directory unless `keep_data`) goes to the Trash through the platform backend. The
 /// store entry is removed only after that succeeded, so a refusal (for example because the instance is
-/// running) leaves everything as it was.
+/// running) leaves everything as it was. When the data is kept, the instance is recorded as a kept profile in the
+/// same store write, so it can be restored later with the same slug, bundle id and data directory.
 ///
 /// Everything happens under the instance's lock ([`doppel_core::Platform::lock_instance`]): while a build of it is running in
 /// another process, the delete fails fast ("already being built") instead of trashing what that build is
@@ -30,11 +34,20 @@ pub fn delete(ctx: &Context, key: &str, keep_data: bool) -> Result<DeleteOutcome
     // What a build that just finished recorded (its app path) is what must be removed.
     let instance = ctx.store.find(&instance.id.to_string())?;
     ctx.platform().delete(&instance, keep_data)?;
-    ctx.store.remove(instance.id)?;
-    icon::discard_managed(&ctx.home_dir(), &instance.icon);
+    let kept_profile = if keep_data && instance.data_dir.symlink_metadata().is_ok() {
+        Some(ctx.store.remove_keeping_profile(instance.id)?.1)
+    } else {
+        ctx.store.remove(instance.id)?;
+        None
+    };
+    // A kept profile still needs its icon image to be restored.
+    if kept_profile.is_none() {
+        icon::discard_managed(&ctx.home_dir(), &instance.icon);
+    }
     Ok(DeleteOutcome {
         instance,
         data_kept: keep_data,
+        kept_profile,
     })
 }
 

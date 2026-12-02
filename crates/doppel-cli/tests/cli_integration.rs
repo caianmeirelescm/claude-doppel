@@ -456,16 +456,9 @@ fn edit_icon_rebuilds_but_toggling_update_check_does_not() {
     let icon_before = icon_bytes(&app);
     let inode_before = fs::metadata(&app).unwrap().ino();
 
-    // Update check and config dir live in the store: no rebuild, same app folder.
+    // The update check lives only in the store: no rebuild, same app folder.
     let out = env
-        .run(&[
-            "edit",
-            "icon-test",
-            "--update-check",
-            "off",
-            "--claude-config-dir",
-            "/tmp/doppel-test-cfg",
-        ])
+        .run(&["edit", "icon-test", "--update-check", "off"])
         .success();
     assert!(out.stdout.contains("no rebuild"), "{}", out.stdout);
     assert_eq!(
@@ -474,20 +467,10 @@ fn edit_icon_rebuilds_but_toggling_update_check_does_not() {
         "the app was not rebuilt"
     );
     assert_eq!(icon_bytes(&app), icon_before);
-    let entry = env.list().remove(0);
-    assert_eq!(entry["update_check"], false);
-    assert_eq!(entry["claude_config_dir"], "/tmp/doppel-test-cfg");
-    env.run(&[
-        "edit",
-        "icon-test",
-        "--update-check",
-        "on",
-        "--no-claude-config-dir",
-    ])
-    .success();
-    let entry = env.list().remove(0);
-    assert_eq!(entry["update_check"], true);
-    assert_eq!(entry["claude_config_dir"], Value::Null);
+    assert_eq!(env.list()[0]["update_check"], false);
+    env.run(&["edit", "icon-test", "--update-check", "on"])
+        .success();
+    assert_eq!(env.list()[0]["update_check"], true);
 
     // A new icon rebuilds the app in place.
     let out = env
@@ -740,6 +723,280 @@ fn the_maximum_number_of_instances_is_enforced_by_the_cli() {
     assert_eq!(env.list().len(), 1);
     assert!(!env.apps.join("Max Two.app").exists());
     assert!(!env.data.join("Claude-max-two").exists());
+}
+
+#[test]
+#[ignore = "builds a real instance from the installed Claude app"]
+fn changing_the_config_dir_rebuilds_and_the_launcher_keeps_it_when_the_store_is_unreadable() {
+    let env = Env::new();
+    env.run(&["create", "--name", "Cfg Test"]).success();
+    let app = env.apps.join("Cfg Test.app");
+    let inode_before = fs::metadata(&app).unwrap().ino();
+    let config_dir = env.root.join("claude-config-new");
+
+    let out = env
+        .run(&[
+            "edit",
+            "cfg-test",
+            "--claude-config-dir",
+            config_dir.to_str().unwrap(),
+        ])
+        .success();
+    assert!(out.stdout.contains("rebuilt"), "{}", out.stdout);
+    assert_ne!(
+        fs::metadata(&app).unwrap().ino(),
+        inode_before,
+        "the app was rebuilt"
+    );
+    assert_eq!(
+        env.list()[0]["claude_config_dir"],
+        config_dir.to_str().unwrap()
+    );
+    // The plist matches the store.
+    let dict = plist::Value::from_file(app.join("Contents/Info.plist"))
+        .unwrap()
+        .into_dictionary()
+        .unwrap();
+    assert_eq!(
+        dict["DoppelClaudeConfigDir"].as_string(),
+        config_dir.to_str(),
+        "the fallback folder in the app is the new one"
+    );
+
+    // With a store that cannot be read, the launcher (dry run, no UI) falls back to the plist: the NEW folder.
+    fs::write(env.home.join("instances.json"), "not json").unwrap();
+    let launcher_run = Command::new(app.join("Contents/MacOS/Claude"))
+        .env_clear()
+        .env("HOME", std::env::var_os("HOME").unwrap())
+        .env("DOPPEL_HOME", &env.home)
+        .env("DOPPEL_DRY_RUN", "1")
+        .env("DOPPEL_TEST_NO_UI", "1")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let launcher_out = String::from_utf8_lossy(&launcher_run.stdout).into_owned();
+    assert!(
+        launcher_out.contains(&format!("env CLAUDE_CONFIG_DIR={}", config_dir.display())),
+        "{launcher_out}"
+    );
+}
+
+#[test]
+#[ignore = "builds a real instance from the installed Claude app"]
+fn delete_keeping_data_then_restore_brings_back_the_same_identity() {
+    let env = Env::new();
+    env.run(&["create", "--name", "Restore Me", "--preset", "teal-white"])
+        .success();
+    let before = env.list().remove(0);
+    let bundle_id = str_field(&before, "bundle_id").to_owned();
+    let data_dir = PathBuf::from(str_field(&before, "data_dir"));
+    fs::create_dir_all(&data_dir).unwrap();
+    fs::write(data_dir.join("session"), "login").unwrap();
+
+    let out = env
+        .run(&["delete", "restore-me", "--keep-data", "--yes"])
+        .success();
+    assert!(
+        out.stdout.contains("doppel restore restore-me"),
+        "{}",
+        out.stdout
+    );
+    assert!(env.list().is_empty());
+    assert!(!env.apps.join("Restore Me.app").exists());
+    let kept = env.run(&["list", "--kept", "--json"]).success().json();
+    assert_eq!(kept.as_array().unwrap().len(), 1, "{kept}");
+    assert_eq!(kept[0]["slug"], "restore-me");
+    assert_eq!(kept[0]["data_exists"], true);
+
+    env.run(&["restore", "restore-me"]).success();
+    assert!(env.apps.join("Restore Me.app").is_dir());
+    let after = env.list().remove(0);
+    assert_eq!(str_field(&after, "bundle_id"), bundle_id);
+    assert_eq!(str_field(&after, "slug"), "restore-me");
+    assert_eq!(Path::new(str_field(&after, "data_dir")), data_dir);
+    assert_eq!(str_field(&after, "status"), "up_to_date");
+    assert_eq!(
+        fs::read_to_string(data_dir.join("session")).unwrap(),
+        "login",
+        "the data was not touched"
+    );
+    let kept = env.run(&["list", "--kept", "--json"]).success().json();
+    assert!(kept.as_array().unwrap().is_empty(), "{kept}");
+
+    let dict = plist::Value::from_file(env.apps.join("Restore Me.app/Contents/Info.plist"))
+        .unwrap()
+        .into_dictionary()
+        .unwrap();
+    assert_eq!(
+        dict["CFBundleIdentifier"].as_string(),
+        Some(bundle_id.as_str())
+    );
+
+    // The launcher of the restored app (dry run, no UI) starts Claude on the same data directory.
+    let launcher_run = Command::new(env.apps.join("Restore Me.app/Contents/MacOS/Claude"))
+        .env_clear()
+        .env("HOME", std::env::var_os("HOME").unwrap())
+        .env("DOPPEL_HOME", &env.home)
+        .env("DOPPEL_DRY_RUN", "1")
+        .env("DOPPEL_TEST_NO_UI", "1")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let launcher_out = String::from_utf8_lossy(&launcher_run.stdout).into_owned();
+    assert!(
+        launcher_out.contains(&format!("--user-data-dir={}", data_dir.display())),
+        "{launcher_out}"
+    );
+    assert_eq!(env.run(&["doctor"]).code, 0);
+}
+
+/// Registers an instance, gives it a data folder and deletes it keeping the data, without building anything.
+fn kept_without_building(env: &Env, name: &str) -> doppel_core::Instance {
+    let instance = env.register(name);
+    fs::create_dir_all(&instance.data_dir).unwrap();
+    fs::write(instance.data_dir.join("session"), "login").unwrap();
+    env.store().remove_keeping_profile(instance.id).unwrap();
+    instance
+}
+
+#[test]
+fn list_kept_shows_deleted_instances_as_a_table_and_as_json() {
+    let env = Env::bare();
+    let empty = env.run(&["list", "--kept"]).success();
+    assert!(
+        empty.stdout.contains("No deleted instances"),
+        "{}",
+        empty.stdout
+    );
+    assert_eq!(
+        env.run(&["list", "--kept", "--json"]).success().json(),
+        serde_json::json!([])
+    );
+
+    let work = kept_without_building(&env, "Work");
+    let play = kept_without_building(&env, "Play");
+    fs::remove_dir_all(&play.data_dir).unwrap();
+
+    let table = env.run(&["list", "--kept"]).success();
+    assert!(table.stdout.contains("Work"), "{}", table.stdout);
+    assert!(table.stdout.contains("DELETED"), "{}", table.stdout);
+    assert!(
+        table.stdout.contains("data folder missing"),
+        "{}",
+        table.stdout
+    );
+    let json = env.run(&["list", "--kept", "--json"]).success().json();
+    assert_eq!(json.as_array().unwrap().len(), 2);
+    assert_eq!(json[0]["slug"], "work");
+    assert_eq!(json[0]["id"], work.id.to_string());
+    assert_eq!(json[0]["data_exists"], true);
+    assert_eq!(json[1]["slug"], "play");
+    assert_eq!(json[1]["data_exists"], false);
+    // The regular list does not show them.
+    assert!(env.list().is_empty());
+}
+
+#[test]
+fn forget_drops_the_record_and_never_touches_the_data() {
+    let env = Env::bare();
+    let work = kept_without_building(&env, "Work");
+    kept_without_building(&env, "Play");
+
+    let out = env.run(&["forget", "work"]).success();
+    assert!(out.stdout.contains("still at"), "{}", out.stdout);
+    assert!(
+        work.data_dir.join("session").is_file(),
+        "forget never touches files"
+    );
+    let json = env.run(&["list", "--kept", "--json"]).success().json();
+    assert_eq!(json.as_array().unwrap().len(), 1);
+    assert_eq!(json[0]["slug"], "play");
+
+    let again = env.run(&["forget", "work"]);
+    assert_eq!(again.code, 1);
+    assert!(
+        again.stderr.contains("no instance matches"),
+        "{}",
+        again.stderr
+    );
+    assert_eq!(env.run(&["forget"]).code, 2);
+}
+
+#[test]
+fn restore_refuses_a_missing_data_folder_unknown_profiles_and_a_missing_claude() {
+    let env = Env::bare();
+    let missing = env.root.join("nowhere/Claude.app");
+    env.run(&[
+        "settings",
+        "set",
+        "base-app-path",
+        missing.to_str().unwrap(),
+    ])
+    .success();
+    kept_without_building(&env, "Work");
+    // Without Claude Desktop, like `create` and `rebuild`: exit 3 and nothing changes.
+    let no_base = env.run(&["restore", "work"]);
+    assert_eq!(no_base.code, 3, "{}", no_base.stderr);
+    assert_eq!(
+        env.run(&["list", "--kept", "--json"])
+            .success()
+            .json()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // With a Claude app that exists, the checks that come before building run.
+    let fake_base = env.root.join("Claude.app");
+    fs::create_dir_all(fake_base.join("Contents/MacOS")).unwrap();
+    fs::write(fake_base.join("Contents/MacOS/Claude"), "x").unwrap();
+    let mut dict = plist::Dictionary::new();
+    dict.insert(
+        "CFBundleIdentifier".into(),
+        "com.anthropic.claudefordesktop".into(),
+    );
+    dict.insert("CFBundleShortVersionString".into(), "1.0.0".into());
+    plist::Value::Dictionary(dict)
+        .to_file_xml(fake_base.join("Contents/Info.plist"))
+        .unwrap();
+    env.run(&[
+        "settings",
+        "set",
+        "base-app-path",
+        fake_base.to_str().unwrap(),
+    ])
+    .success();
+
+    let unknown = env.run(&["restore", "nope"]);
+    assert_eq!(unknown.code, 1);
+    assert!(
+        unknown.stderr.contains("no instance matches"),
+        "{}",
+        unknown.stderr
+    );
+
+    let gone = env.store().find_kept("work").unwrap();
+    fs::remove_dir_all(&gone.data_dir).unwrap();
+    let refused = env.run(&["restore", "work"]);
+    assert_eq!(refused.code, 1);
+    assert!(
+        refused.stderr.contains("doppel forget work"),
+        "{}",
+        refused.stderr
+    );
+    assert!(env.list().is_empty());
+    assert_eq!(
+        env.run(&["list", "--kept", "--json"])
+            .success()
+            .json()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    env.run(&["forget", "work"]).success();
+    assert_eq!(env.run(&["restore"]).code, 2);
 }
 
 #[test]

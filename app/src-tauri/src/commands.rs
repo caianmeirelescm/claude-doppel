@@ -16,9 +16,9 @@ use crate::events::{Event, EventSink};
 use crate::service;
 use crate::state::AppState;
 use crate::types::{
-    AppStatus, BaseInfo, BuildResult, CreateInstanceRequest, DoctorReport, EditInstanceRequest,
-    InstanceList, LoginPlan, LoginResult, PresetInfo, RebuildSummary, SettingsView,
-    SetupSigningResult, SigningIdentity, SigningStatus,
+    AppStatus, BaseInfo, BuildResult, CreateInstanceRequest, DeleteResult, DoctorReport,
+    EditInstanceRequest, InstanceList, KeptProfileView, LoginPlan, LoginResult, PresetInfo,
+    RebuildSummary, SettingsView, SetupSigningResult, SigningIdentity, SigningStatus,
 };
 
 /// Sends events to the windows.
@@ -150,15 +150,46 @@ pub async fn rebuild_outdated(
     .await
 }
 
-/// Deletes an instance (app and, unless `keep_data`, data go to the Trash).
+/// Deletes an instance (app and, unless `keep_data`, data go to the Trash). With `keep_data` the instance is
+/// remembered, so `restore_kept_profile` can bring it back.
 #[tauri::command]
 pub async fn delete_instance(
     state: State<'_, AppState>,
     key: String,
     keep_data: bool,
-) -> ApiResult<()> {
+) -> ApiResult<DeleteResult> {
     with_build_lock(state.inner(), move |ctx| {
         service::delete_instance(ctx, &key, keep_data)
+    })
+    .await
+}
+
+/// The deleted instances whose login and data were kept (what "Restore a deleted instance" lists).
+#[tauri::command]
+pub async fn list_kept_profiles(state: State<'_, AppState>) -> ApiResult<Vec<KeptProfileView>> {
+    with_context(state.inner(), service::list_kept_profiles).await
+}
+
+/// Brings a kept profile back as an instance with the same bundle id and data folder, and builds it (same events
+/// as `create_instance`, keyed by `key`).
+#[tauri::command]
+pub async fn restore_kept_profile(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    key: String,
+    name: Option<String>,
+) -> ApiResult<BuildResult> {
+    with_build_lock(state.inner(), move |ctx| {
+        service::restore_kept_profile(ctx, &TauriSink(app), &key, name.as_deref())
+    })
+    .await
+}
+
+/// Drops a kept profile. The data folder is not touched.
+#[tauri::command]
+pub async fn forget_kept_profile(state: State<'_, AppState>, key: String) -> ApiResult<()> {
+    with_build_lock(state.inner(), move |ctx| {
+        service::forget_kept_profile(ctx, &key)
     })
     .await
 }

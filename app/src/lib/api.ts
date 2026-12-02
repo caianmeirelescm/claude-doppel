@@ -22,11 +22,13 @@ import type {
   BuildResult,
   CliInstallStatus,
   CreateInstanceRequest,
+  DeleteResult,
   DoctorReport,
   EditInstanceRequest,
   ErrorCode,
   IconSpec,
   InstanceList,
+  KeptProfile,
   LoginPlan,
   LoginResult,
   PresetInfo,
@@ -129,9 +131,26 @@ export const rebuildInstance = (key: string, launch = false) =>
 /** Rebuilds every outdated instance; per-instance failures are in the summary, not thrown. */
 export const rebuildOutdated = () => call<RebuildSummary>("rebuild_outdated");
 
-/** App and (unless `keepData`) data go to the Trash. */
+/**
+ * App and (unless `keepData`) data go to the Trash. With `keepData` the instance is remembered (`restorable`),
+ * so `restoreKeptProfile` can bring it back with the same login and permissions.
+ */
 export const deleteInstance = (key: string, keepData = true) =>
-  call<void>("delete_instance", { key, keepData });
+  call<DeleteResult>("delete_instance", { key, keepData });
+
+/** Deleted instances whose login and data were kept, oldest first. */
+export const listKeptProfiles = () => call<KeptProfile[]>("list_kept_profiles");
+
+/**
+ * Brings a kept profile (id, slug or name) back as an instance with the same bundle id and data folder, and
+ * builds it. `name` replaces the old name. Build events use `key` as `instanceKey`.
+ */
+export const restoreKeptProfile = (key: string, name?: string) =>
+  call<BuildResult>("restore_kept_profile", { key, name: name ?? null });
+
+/** Drops a kept profile. Only the record goes: the data folder stays on disk. */
+export const forgetKeptProfile = (key: string) =>
+  call<void>("forget_kept_profile", { key });
 
 export const openInstance = (key: string) =>
   call<void>("open_instance", { key });

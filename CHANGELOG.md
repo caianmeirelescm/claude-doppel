@@ -30,6 +30,11 @@ First public version (0.1.0), macOS only.
 - Entitlements derived from the installed Claude app (including virtualization for Cowork), without the keys bound
   to Anthropic's developer team.
 - Guided sign-in that closes the other Claude apps so the `claude://` callback reaches the right instance.
+- Restore a deleted instance: deleting with "keep login and data" now records the instance, so **New instance ▾ →
+  Restore a deleted instance…** (or `doppel restore`) brings it back with the same bundle id and data folder (you
+  stay signed in and macOS keeps its privacy permissions). `doppel list --kept` shows what can be restored and
+  `doppel forget` drops an entry without touching the data folder. A kept profile whose data folder is gone can
+  only be forgotten, and a new instance never takes the slug of a kept profile.
 - Optional separate Claude Code and Cowork settings folder per instance (`CLAUDE_CONFIG_DIR`).
 - "Install `doppel` command" in Settings: a symbolic link `~/.local/bin/doppel` to the command line tool inside the
   app.
@@ -54,7 +59,9 @@ First public version (0.1.0), macOS only.
 - Rebuilding or editing an instance now builds in the folder where its app already lives (an app adopted in
   `~/Applications` no longer gets a second copy in `/Applications`).
 - Changing only the badge of an instance no longer deletes its custom icon image.
-- The launcher keeps Claude Code isolated (`CLAUDE_CONFIG_DIR`) even when the store cannot be read.
+- The launcher keeps Claude Code isolated (`CLAUDE_CONFIG_DIR`) even when the store cannot be read, and changing
+  the Claude Code folder of an instance now rebuilds it (like the name and the icon), so the folder recorded in the
+  app always matches the store and a stale one is never used.
 - Update checks find a Claude installed in `~/Applications` (the launcher uses the path found by the last build).
 - After a failed update the instance reopens without offering the same update again.
 

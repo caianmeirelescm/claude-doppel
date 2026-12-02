@@ -106,6 +106,10 @@ pub enum Command {
     Delete(DeleteArgs),
     /// Import a hand-made copy of Claude as an instance and rebuild it with the launcher.
     Adopt(AdoptArgs),
+    /// Bring back an instance that was deleted with its login and data kept (see `list --kept`).
+    Restore(RestoreArgs),
+    /// Drop the record of a deleted instance whose data was kept (the data stays on disk).
+    Forget(KeptArg),
     /// Open an instance.
     Open(InstanceArg),
     /// Quit an instance.
@@ -134,6 +138,10 @@ pub struct ListArgs {
     /// Print JSON (a stable format for scripts and the app).
     #[arg(long)]
     pub json: bool,
+
+    /// List the deleted instances whose login and data were kept and that `doppel restore` can bring back.
+    #[arg(long)]
+    pub kept: bool,
 }
 
 /// A command that only takes `--json`.
@@ -150,6 +158,26 @@ pub struct InstanceArg {
     /// The instance: its id, slug or name.
     #[arg(value_name = "INSTANCE")]
     pub instance: String,
+}
+
+/// A command that takes one kept profile.
+#[derive(Debug, Args)]
+pub struct KeptArg {
+    /// The deleted instance: its id, slug or name (see `doppel list --kept`).
+    #[arg(value_name = "DELETED")]
+    pub instance: String,
+}
+
+/// `restore`.
+#[derive(Debug, Args)]
+pub struct RestoreArgs {
+    /// The deleted instance: its id, slug or name (see `doppel list --kept`).
+    #[arg(value_name = "DELETED")]
+    pub instance: String,
+
+    /// Name for the restored instance (default: the name it had). Use it when that name is taken now.
+    #[arg(long, value_name = "NAME")]
+    pub name: Option<String>,
 }
 
 /// How the icon is chosen (shared by `create` and `edit`).
@@ -400,11 +428,17 @@ mod tests {
     fn list_and_doctor_take_json() {
         assert!(matches!(
             ok(&["list"]).command,
-            Command::List(ListArgs { json: false })
+            Command::List(ListArgs {
+                json: false,
+                kept: false
+            })
         ));
         assert!(matches!(
             ok(&["list", "--json"]).command,
-            Command::List(ListArgs { json: true })
+            Command::List(ListArgs {
+                json: true,
+                kept: false
+            })
         ));
         assert!(matches!(
             ok(&["doctor", "--json"]).command,
@@ -565,6 +599,34 @@ mod tests {
         rejected(&["delete"]);
         rejected(&["adopt"]);
         rejected(&["login"]);
+    }
+
+    #[test]
+    fn restore_forget_and_list_kept_parse() {
+        let Command::Restore(args) = ok(&["restore", "work", "--name", "Work again"]).command
+        else {
+            panic!()
+        };
+        assert_eq!(args.instance, "work");
+        assert_eq!(args.name.as_deref(), Some("Work again"));
+        let Command::Restore(args) = ok(&["restore", "work"]).command else {
+            panic!()
+        };
+        assert_eq!(args.name, None);
+        let Command::Forget(args) = ok(&["forget", "work"]).command else {
+            panic!()
+        };
+        assert_eq!(args.instance, "work");
+        assert!(matches!(
+            ok(&["list", "--kept", "--json"]).command,
+            Command::List(ListArgs {
+                json: true,
+                kept: true
+            })
+        ));
+        rejected(&["restore"]);
+        rejected(&["forget"]);
+        rejected(&["forget", "work", "--name", "x"]);
     }
 
     #[test]

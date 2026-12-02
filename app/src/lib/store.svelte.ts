@@ -15,6 +15,7 @@ import type {
   IconSpec,
   InstanceList,
   InstanceView,
+  KeptProfile,
   PresetInfo,
   RebuildSummary,
   SettingKey,
@@ -26,7 +27,8 @@ import { strings } from "./strings";
 const REFRESH_INTERVAL_MS = 4000;
 
 export type View = "instances" | "settings" | "about";
-export type BuildKind = "create" | "edit" | "rebuild" | "rebuild_all" | "adopt";
+export type BuildKind =
+  "create" | "edit" | "rebuild" | "rebuild_all" | "adopt" | "restore";
 
 /** The build that runs (or just failed) right now. The backend runs one at a time. */
 export interface BuildState {
@@ -47,7 +49,8 @@ export type Dialog =
   | { type: "form"; mode: "edit"; instance: InstanceView }
   | { type: "delete"; instance: InstanceView }
   | { type: "login"; instance: InstanceView }
-  | { type: "import"; path: string };
+  | { type: "import"; path: string }
+  | { type: "restore" };
 
 export interface Toast {
   id: number;
@@ -67,6 +70,8 @@ export class AppStore {
   status = $state<AppStatus | null>(null);
   list = $state<InstanceList | null>(null);
   settings = $state<SettingsView | null>(null);
+  /** Deleted instances whose login and data were kept, so they can be restored. */
+  kept = $state<KeptProfile[]>([]);
   presets = $state<PresetInfo[]>([]);
   loading = $state(true);
   loadError = $state<string | null>(null);
@@ -179,13 +184,15 @@ export class AppStore {
     this.loading = true;
     this.loadError = null;
     try {
-      const [status, list, settings, presets] = await Promise.all([
+      const [status, list, settings, presets, kept] = await Promise.all([
         api.getStatus(),
         api.listInstances(),
         api.getSettings(),
         api.listPresets(),
+        api.listKeptProfiles(),
       ]);
       this.settings = settings;
+      this.kept = kept;
       this.presets = presets;
       this.list = list;
       await this.applyStatus(status, false);
@@ -214,15 +221,17 @@ export class AppStore {
   /** The status, the instances and the settings, after anything changed. */
   async refreshLists(): Promise<void> {
     try {
-      const [status, list, settings] = await Promise.all([
+      const [status, list, settings, kept] = await Promise.all([
         api.getStatus(),
         api.listInstances(),
         api.getSettings(),
+        api.listKeptProfiles(),
       ]);
       this.status = status;
       if (status.base) this.seenClaude = true;
       this.list = list;
       this.settings = settings;
+      this.kept = kept;
     } catch (e) {
       this.toast("error", errorText(api.toApiError(e)));
     }
@@ -404,6 +413,47 @@ export class AppStore {
     }
   }
 
+  // ---- deleted instances --------------------------------------------------------------------------
+
+  /** Opens the "Restore a deleted instance" dialog (only when there is something to restore). */
+  openRestore(): void {
+    if (this.kept.length > 0) this.dialog = { type: "restore" };
+  }
+
+  /**
+   * Brings a deleted instance back with the same bundle id and data folder. Resolves with the result, or `null`
+   * when it failed (the error is in `build.error`, for the dialog).
+   */
+  async restoreKept(
+    profile: KeptProfile,
+    name?: string,
+  ): Promise<BuildResult | null> {
+    const result = await this.runBuild("restore", profile.id, () =>
+      api.restoreKeptProfile(profile.id, name),
+    );
+    if (result) {
+      this.toast("info", strings.toast.restored(result.instance.name));
+      this.warn(result);
+    }
+    return result;
+  }
+
+  /** Drops a kept profile; its data folder stays on disk. Resolves whether it worked. */
+  async forgetKept(profile: KeptProfile): Promise<boolean> {
+    try {
+      await api.forgetKeptProfile(profile.id);
+      this.toast(
+        "info",
+        strings.toast.forgotten(profile.name, profile.data_dir),
+      );
+      await this.refreshLists();
+      return true;
+    } catch (e) {
+      this.toast("error", errorText(api.toApiError(e)));
+      return false;
+    }
+  }
+
   // ---- instance actions -------------------------------------------------------------------------
 
   async deleteInstance(
@@ -411,8 +461,13 @@ export class AppStore {
     deleteData: boolean,
   ): Promise<boolean> {
     try {
-      await api.deleteInstance(instance.id, !deleteData);
-      this.toast("info", strings.toast.deleted(instance.name));
+      const result = await api.deleteInstance(instance.id, !deleteData);
+      this.toast(
+        "info",
+        result.restorable
+          ? strings.toast.deletedKept(instance.name)
+          : strings.toast.deleted(instance.name),
+      );
       await this.refreshLists();
       return true;
     } catch (e) {

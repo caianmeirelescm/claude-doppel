@@ -27,7 +27,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::error::{Error, Result};
-use crate::model::{Instance, NewInstance, Placement, Settings};
+use crate::model::{Instance, KeptProfile, NewInstance, Placement, Settings};
 use crate::paths;
 use crate::slug::{
     bundle_id_for, data_dir_for, slugify, unique_slug, validate_name, validate_slug,
@@ -58,6 +58,10 @@ pub struct StoreData {
     /// All instances, in creation order.
     #[serde(default)]
     pub instances: Vec<Instance>,
+    /// Instances that were deleted while their login and data were kept, newest last. Files written before
+    /// this field existed simply have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_profiles: Vec<KeptProfile>,
 }
 
 impl Default for StoreData {
@@ -66,6 +70,7 @@ impl Default for StoreData {
             schema_version: SCHEMA_VERSION,
             settings: Settings::default(),
             instances: Vec::new(),
+            kept_profiles: Vec::new(),
         }
     }
 }
@@ -263,6 +268,19 @@ impl Store {
             .ok_or_else(|| Error::NotFound(key.to_owned()))
     }
 
+    /// The profiles of instances that were deleted with their login and data kept, oldest first.
+    pub fn kept_profiles(&self) -> Result<Vec<KeptProfile>> {
+        Ok(self.load()?.kept_profiles)
+    }
+
+    /// Finds a kept profile by id (UUID), slug or name (case-insensitive), in that order.
+    pub fn find_kept(&self, key: &str) -> Result<KeptProfile> {
+        let kept = self.load()?.kept_profiles;
+        find_kept_position(&kept, key)
+            .map(|position| kept[position].clone())
+            .ok_or_else(|| Error::NotFound(key.to_owned()))
+    }
+
     /// The current settings.
     pub fn settings(&self) -> Result<Settings> {
         Ok(self.load()?.settings)
@@ -284,9 +302,10 @@ impl Store {
     ///
     /// Enforces the maximum number of instances ([`Error::MaxInstancesReached`]) and uniqueness of
     /// the name (case-insensitive) and the slug. For [`Placement::Derived`] the slug is generated
-    /// from the name (`work`, then `work-2`, …) and skips every slug whose data directory already exists on disk
-    /// (whatever its letter case), so a new instance never lands on a profile that is not in the store, such as a
-    /// hand-made copy of Claude.
+    /// from the name (`work`, then `work-2`, …) and skips every slug of a kept profile (see
+    /// [`Store::restore_kept`]) and every slug whose data directory already exists on disk (whatever its letter
+    /// case), so a new instance never lands on a profile that is not in the store, such as a hand-made copy of
+    /// Claude.
     pub fn add(&self, new: NewInstance) -> Result<Instance> {
         self.modify(|data| {
             let name = validate_name(&new.name)?;
@@ -309,6 +328,8 @@ impl Store {
                             i.slug == candidate
                                 || i.bundle_id.eq_ignore_ascii_case(&bundle_id)
                                 || same_path_ignoring_case(&i.data_dir, &data_dir)
+                        }) || data.kept_profiles.iter().any(|k| {
+                            k.slug == candidate || k.bundle_id.eq_ignore_ascii_case(&bundle_id)
                         }) || exists_on_disk_ignoring_case(&data_dir)
                     });
                     let bundle_id = bundle_id_for(&slug);
@@ -425,6 +446,112 @@ impl Store {
         })
     }
 
+    /// Removes an instance like [`Store::remove`] and, in the same write, remembers it as a kept profile so it
+    /// can be registered again with [`Store::restore_kept`]. Use it when the data directory stays on disk.
+    ///
+    /// A profile that already exists for the same id, slug or data directory is replaced.
+    pub fn remove_keeping_profile(&self, id: Uuid) -> Result<(Instance, KeptProfile)> {
+        self.modify(|data| {
+            let position = data
+                .instances
+                .iter()
+                .position(|i| i.id == id)
+                .ok_or_else(|| Error::instance_not_found(id))?;
+            let instance = data.instances.remove(position);
+            let profile = KeptProfile::of(&instance, Utc::now());
+            put_kept(&mut data.kept_profiles, profile.clone());
+            Ok((instance, profile))
+        })
+    }
+
+    /// Registers a kept profile as an instance again and removes the record. Returns the instance and the
+    /// record that was removed (so a failed build can put it back with [`Store::abort_restore`]).
+    ///
+    /// The instance keeps the slug, bundle id, data directory, icon and options of the profile and its id; its
+    /// app goes to `<apps_dir>/<name>.app` and is not built yet. `name` replaces the recorded name (for example
+    /// when another instance took it meanwhile). The same rules as [`Store::add`] apply: the maximum number of
+    /// instances, a valid and unique name, and no other instance using the slug, bundle id or data directory.
+    /// When any rule fails nothing is saved and the record stays.
+    pub fn restore_kept(
+        &self,
+        key: &str,
+        name: Option<&str>,
+        apps_dir: &Path,
+    ) -> Result<(Instance, KeptProfile)> {
+        self.modify(|data| {
+            let position = find_kept_position(&data.kept_profiles, key)
+                .ok_or_else(|| Error::NotFound(key.to_owned()))?;
+            let profile = data.kept_profiles[position].clone();
+            let name = validate_name(name.unwrap_or(&profile.name))?;
+            if data.instances.len() >= data.settings.effective_max_instances() {
+                return Err(Error::MaxInstancesReached {
+                    max: data.settings.effective_max_instances(),
+                });
+            }
+            ensure_name_free(&data.instances, &name, None)?;
+            validate_slug(&profile.slug)?;
+            if data.instances.iter().any(|i| i.slug == profile.slug) {
+                return Err(Error::DuplicateSlug(profile.slug));
+            }
+            if data
+                .instances
+                .iter()
+                .any(|i| i.bundle_id.eq_ignore_ascii_case(&profile.bundle_id))
+            {
+                return Err(Error::DuplicateBundleId(profile.bundle_id));
+            }
+            if data
+                .instances
+                .iter()
+                .any(|i| paths::same_dir(&i.data_dir, &profile.data_dir))
+            {
+                return Err(Error::DuplicateDataDir(profile.data_dir));
+            }
+
+            data.kept_profiles.remove(position);
+            let id = if data.instances.iter().any(|i| i.id == profile.id) {
+                Uuid::new_v4()
+            } else {
+                profile.id
+            };
+            let instance = Instance {
+                id,
+                slug: profile.slug.clone(),
+                app_path: apps_dir.join(format!("{name}.app")),
+                name,
+                bundle_id: profile.bundle_id.clone(),
+                data_dir: profile.data_dir.clone(),
+                icon: profile.icon.clone(),
+                update_check: profile.update_check,
+                skipped_version: None,
+                built_from_version: None,
+                claude_config_dir: profile.claude_config_dir.clone(),
+                created_at: Utc::now(),
+            };
+            data.instances.push(instance.clone());
+            Ok((instance, profile))
+        })
+    }
+
+    /// Undoes [`Store::restore_kept`] after a failed build: removes the instance (if it is still there) and
+    /// puts the profile back, in one write.
+    pub fn abort_restore(&self, instance_id: Uuid, profile: KeptProfile) -> Result<()> {
+        self.modify(|data| {
+            data.instances.retain(|i| i.id != instance_id);
+            put_kept(&mut data.kept_profiles, profile);
+            Ok(())
+        })
+    }
+
+    /// Drops a kept profile and returns it. Only the record goes: nothing on disk is touched.
+    pub fn forget_kept(&self, key: &str) -> Result<KeptProfile> {
+        self.modify(|data| {
+            let position = find_kept_position(&data.kept_profiles, key)
+                .ok_or_else(|| Error::NotFound(key.to_owned()))?;
+            Ok(data.kept_profiles.remove(position))
+        })
+    }
+
     /// Replaces the settings after validating them.
     pub fn set_settings(&self, settings: Settings) -> Result<Settings> {
         settings.validate()?;
@@ -498,6 +625,28 @@ impl Drop for LockGuard {
         // Closing the file releases the lock anyway; unlocking first is just explicit.
         let _ = FileExt::unlock(&self.file);
     }
+}
+
+/// Position of the kept profile that `key` names: by id (UUID), then slug, then name (case-insensitive).
+fn find_kept_position(kept: &[KeptProfile], key: &str) -> Option<usize> {
+    Uuid::parse_str(key)
+        .ok()
+        .and_then(|id| kept.iter().position(|k| k.id == id))
+        .or_else(|| kept.iter().position(|k| k.slug == key))
+        .or_else(|| {
+            kept.iter()
+                .position(|k| k.name.to_lowercase() == key.to_lowercase())
+        })
+}
+
+/// Adds `profile`, replacing a record of the same instance (same id, slug or data directory).
+fn put_kept(kept: &mut Vec<KeptProfile>, profile: KeptProfile) {
+    kept.retain(|k| {
+        k.id != profile.id
+            && k.slug != profile.slug
+            && !same_path_ignoring_case(&k.data_dir, &profile.data_dir)
+    });
+    kept.push(profile);
 }
 
 fn ensure_name_free(instances: &[Instance], name: &str, except: Option<Uuid>) -> Result<()> {
@@ -605,6 +754,238 @@ mod tests {
             },
             ..new_instance(name)
         }
+    }
+
+    // ---- kept profiles ----
+
+    fn apps() -> PathBuf {
+        PathBuf::from("/apps")
+    }
+
+    #[test]
+    fn a_kept_profile_is_recorded_only_when_asked_to() {
+        let (_dir, store) = temp_store();
+        let work = store.add(new_instance("Work")).unwrap();
+        let play = store.add(new_instance("Play")).unwrap();
+
+        // A plain remove (the data goes to the Trash too) leaves no record.
+        store.remove(play.id).unwrap();
+        assert!(store.kept_profiles().unwrap().is_empty());
+
+        let (removed, profile) = store.remove_keeping_profile(work.id).unwrap();
+        assert_eq!(removed, work);
+        assert!(store.list().unwrap().is_empty());
+        let kept = store.kept_profiles().unwrap();
+        assert_eq!(kept, vec![profile.clone()]);
+        assert_eq!(profile.id, work.id);
+        assert_eq!(profile.name, "Work");
+        assert_eq!(profile.slug, "work");
+        assert_eq!(profile.bundle_id, work.bundle_id);
+        assert_eq!(profile.data_dir, work.data_dir);
+        assert_eq!(profile.icon, work.icon);
+        assert_eq!(profile.update_check, work.update_check);
+        assert_eq!(store.find_kept("WORK").unwrap(), profile);
+        assert_eq!(store.find_kept(&work.id.to_string()).unwrap(), profile);
+        assert!(matches!(store.find_kept("nope"), Err(Error::NotFound(_))));
+    }
+
+    #[test]
+    fn new_instances_never_take_the_slug_of_a_kept_profile() {
+        let (_dir, store) = temp_store();
+        let work = store.add(new_instance("Work")).unwrap();
+        store.remove_keeping_profile(work.id).unwrap();
+        // Even when its data folder is not on disk any more (nothing under /support here).
+        let again = store.add(new_instance("Work")).unwrap();
+        assert_eq!(again.slug, "work-2");
+        // Without a record the slug is free again.
+        store.forget_kept("work").unwrap();
+        store.remove(again.id).unwrap();
+        assert_eq!(store.add(new_instance("Work")).unwrap().slug, "work");
+    }
+
+    #[test]
+    fn restore_reuses_the_slug_bundle_id_and_data_dir() {
+        let (_dir, store) = temp_store();
+        let mut request = new_instance("Work");
+        request.claude_config_dir = Some(PathBuf::from("/cfg/work"));
+        request.update_check = Some(false);
+        let work = store.add(request).unwrap();
+        store.remove_keeping_profile(work.id).unwrap();
+
+        let (restored, profile) = store.restore_kept("work", None, &apps()).unwrap();
+        assert_eq!(profile.slug, "work");
+        assert_eq!(restored.id, work.id);
+        assert_eq!(restored.slug, work.slug);
+        assert_eq!(restored.bundle_id, work.bundle_id);
+        assert_eq!(restored.data_dir, work.data_dir);
+        assert_eq!(restored.name, "Work");
+        assert_eq!(restored.icon, work.icon);
+        assert_eq!(restored.claude_config_dir, work.claude_config_dir);
+        assert!(!restored.update_check);
+        assert_eq!(restored.app_path, apps().join("Work.app"));
+        assert_eq!(restored.built_from_version, None);
+        assert_eq!(store.list().unwrap(), vec![restored]);
+        assert!(store.kept_profiles().unwrap().is_empty());
+    }
+
+    #[test]
+    fn restore_can_rename_and_enforces_the_name_rules() {
+        let (_dir, store) = temp_store();
+        let work = store.add(new_instance("Work")).unwrap();
+        store.remove_keeping_profile(work.id).unwrap();
+        store.add(new_instance("Work")).unwrap(); // takes the name (slug work-2)
+
+        assert!(matches!(
+            store.restore_kept("work", None, &apps()),
+            Err(Error::DuplicateName(_))
+        ));
+        assert!(matches!(
+            store.restore_kept("work", Some("work"), &apps()),
+            Err(Error::DuplicateName(_))
+        ));
+        assert!(matches!(
+            store.restore_kept("work", Some("Claude"), &apps()),
+            Err(Error::InvalidName(NameError::Reserved))
+        ));
+        assert!(matches!(
+            store.restore_kept("work", Some("  "), &apps()),
+            Err(Error::InvalidName(NameError::Empty))
+        ));
+        assert_eq!(store.kept_profiles().unwrap().len(), 1, "nothing was lost");
+
+        let (restored, _) = store
+            .restore_kept("work", Some("Work old"), &apps())
+            .unwrap();
+        assert_eq!(restored.name, "Work old");
+        assert_eq!(
+            restored.slug, "work",
+            "the identity does not follow the name"
+        );
+        assert_eq!(restored.app_path, apps().join("Work old.app"));
+    }
+
+    #[test]
+    fn restore_enforces_the_maximum_number_of_instances() {
+        let (_dir, store) = temp_store();
+        store.update_settings(|s| s.max_instances = 1).unwrap();
+        let work = store.add(new_instance("Work")).unwrap();
+        store.remove_keeping_profile(work.id).unwrap();
+        store.add(new_instance("Other")).unwrap();
+        assert!(matches!(
+            store.restore_kept("work", None, &apps()),
+            Err(Error::MaxInstancesReached { max: 1 })
+        ));
+        assert_eq!(store.kept_profiles().unwrap().len(), 1);
+        assert_eq!(store.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn restore_refuses_an_identity_another_instance_uses() {
+        let (_dir, store) = temp_store();
+        let work = store
+            .add(adopted("Work", "work", "com.example.work", "/d/work"))
+            .unwrap();
+        store.remove_keeping_profile(work.id).unwrap();
+
+        store
+            .add(adopted("Other", "work", "com.example.other", "/d/other"))
+            .unwrap();
+        assert!(matches!(
+            store.restore_kept("work", None, &apps()),
+            Err(Error::DuplicateSlug(_))
+        ));
+        store.remove(store.find("other").unwrap().id).unwrap();
+
+        store
+            .add(adopted("Other", "other", "COM.example.WORK", "/d/other"))
+            .unwrap();
+        assert!(matches!(
+            store.restore_kept("work", None, &apps()),
+            Err(Error::DuplicateBundleId(_))
+        ));
+        store.remove(store.find("other").unwrap().id).unwrap();
+
+        store
+            .add(adopted("Other", "other", "com.example.other", "/D/Work"))
+            .unwrap();
+        assert!(matches!(
+            store.restore_kept("work", None, &apps()),
+            Err(Error::DuplicateDataDir(_))
+        ));
+        assert_eq!(store.kept_profiles().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn abort_restore_puts_the_profile_back() {
+        let (_dir, store) = temp_store();
+        let work = store.add(new_instance("Work")).unwrap();
+        store.remove_keeping_profile(work.id).unwrap();
+        let (restored, profile) = store.restore_kept("work", None, &apps()).unwrap();
+        store.abort_restore(restored.id, profile.clone()).unwrap();
+        assert!(store.list().unwrap().is_empty());
+        assert_eq!(store.kept_profiles().unwrap(), vec![profile]);
+    }
+
+    #[test]
+    fn forget_removes_only_the_record() {
+        let (_dir, store) = temp_store();
+        let work = store.add(new_instance("Work")).unwrap();
+        let play = store.add(new_instance("Play")).unwrap();
+        let other = store.add(new_instance("Other")).unwrap();
+        store.remove_keeping_profile(work.id).unwrap();
+        store.remove_keeping_profile(play.id).unwrap();
+
+        let dropped = store.forget_kept("Work").unwrap();
+        assert_eq!(dropped.slug, "work");
+        let left = store.kept_profiles().unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].slug, "play");
+        assert_eq!(
+            store.list().unwrap(),
+            vec![other],
+            "instances are untouched"
+        );
+        assert!(matches!(store.forget_kept("work"), Err(Error::NotFound(_))));
+    }
+
+    #[test]
+    fn a_second_profile_of_the_same_instance_replaces_the_first() {
+        let (_dir, store) = temp_store();
+        let work = store.add(new_instance("Work")).unwrap();
+        store.remove_keeping_profile(work.id).unwrap();
+        store.restore_kept("work", None, &apps()).unwrap();
+        store.remove_keeping_profile(work.id).unwrap();
+        assert_eq!(store.kept_profiles().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn stores_without_kept_profiles_load_and_stay_unchanged_on_disk() {
+        let (_dir, store) = temp_store();
+        // A file written before the field existed.
+        fs::write(
+            store.path(),
+            r#"{"schema_version":1,"settings":{},"instances":[]}"#,
+        )
+        .unwrap();
+        assert!(store.kept_profiles().unwrap().is_empty());
+        store.add(new_instance("Work")).unwrap();
+        let raw: Value = serde_json::from_str(&fs::read_to_string(store.path()).unwrap()).unwrap();
+        assert!(
+            raw.get("kept_profiles").is_none(),
+            "an empty list is not written, so older versions see the same file"
+        );
+
+        let work = store.find("work").unwrap();
+        store.remove_keeping_profile(work.id).unwrap();
+        let raw: Value = serde_json::from_str(&fs::read_to_string(store.path()).unwrap()).unwrap();
+        assert_eq!(raw["kept_profiles"][0]["slug"], "work");
+        assert!(
+            raw["kept_profiles"][0]["deleted_at"]
+                .as_str()
+                .unwrap()
+                .contains('T')
+        );
+        assert_eq!(Store::new(store.path()).kept_profiles().unwrap().len(), 1);
     }
 
     // ---- locations ----

@@ -163,6 +163,14 @@ or `{ "kind": "ad_hoc" }` for the other choices.)
 `id`, `slug`, `bundle_id`, `data_dir` and `created_at` never change; renaming changes `name` and the app's file name.
 Names are validated (no `/`, `:` or `\`, no leading dot, at most 40 characters, not just "Claude").
 
+Deleting an instance while keeping its data folder adds a **kept profile** to an optional `kept_profiles` list (left
+out when empty, so older files are unchanged): `id`, `name`, `slug`, `bundle_id`, `data_dir`, `icon`,
+`claude_config_dir`, `update_check` and `deleted_at`. `doppel restore` (or "Restore a deleted instance" in the app)
+registers the instance again with the same slug, bundle id and data folder, builds it and removes the record;
+`doppel forget` only removes the record. New instances never take the slug of a kept profile, and a folder that no
+record names is never adopted. A change of `claude_config_dir` rebuilds the app, because the launcher keeps the folder
+in the app's `Info.plist` as a fallback for when the store cannot be read.
+
 ## The app (Tauri 2)
 
 - `commands.rs` holds async commands that run blocking work on a worker thread. Operations that build or delete take a

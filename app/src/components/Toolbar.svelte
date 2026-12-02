@@ -114,6 +114,19 @@
           >
             {t.importCopy}
           </button>
+          {#if store.kept.length > 0}
+            <button
+              type="button"
+              role="menuitem"
+              class="menu-item"
+              onclick={() => {
+                menuOpen = false;
+                store.openRestore();
+              }}
+            >
+              {t.restoreDeleted}
+            </button>
+          {/if}
         </div>
       {/if}
     </div>
