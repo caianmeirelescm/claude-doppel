@@ -63,9 +63,11 @@ impl KeptEntry {
     }
 }
 
-/// Whether the data directory of `profile` is still on disk.
+/// Whether the data directory of `profile` is on disk and usable: it must resolve to a folder. A dangling symlink
+/// (the profile lived on a volume that is not mounted), a plain file or a missing path do not count, so a profile
+/// is never "restored" without its data.
 fn data_exists(profile: &KeptProfile) -> bool {
-    profile.data_dir.symlink_metadata().is_ok()
+    std::fs::metadata(&profile.data_dir).is_ok_and(|meta| meta.is_dir())
 }
 
 /// What [`restore`] did.
@@ -105,10 +107,10 @@ pub fn restore(
     let profile = ctx.store.find_kept(key)?;
     if !data_exists(&profile) {
         return Err(CliError::invalid(format!(
-            "the data folder of {:?} is gone ({}), so there is nothing to restore. Run `doppel forget {}` to drop the record, or create a new instance.",
+            "the data folder of {:?} is not available ({}): it is gone or on a volume that is not mounted, so there is nothing to restore yet. Mount it and try again, or run `doppel forget {}` to drop the record.",
             profile.name,
             profile.data_dir.display(),
-            profile.slug
+            profile.id
         )));
     }
     let wanted = validate_name(name.unwrap_or(&profile.name)).map_err(doppel_core::Error::from)?;
@@ -325,11 +327,88 @@ mod tests {
 
         let err = restore(&env.ctx, "work", None, &mut |_| {}).unwrap_err();
         assert!(err.to_string().contains("data folder"), "{err}");
-        assert!(err.to_string().contains("doppel forget work"), "{err}");
+        assert!(
+            err.to_string()
+                .contains(&format!("doppel forget {}", before.id)),
+            "{err}"
+        );
         assert!(env.ctx.store.list().unwrap().is_empty());
         assert_eq!(env.ctx.store.kept_profiles().unwrap().len(), 1);
 
         forget(&env.ctx, "work").unwrap();
+        assert!(env.ctx.store.kept_profiles().unwrap().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_link_or_a_plain_file_is_not_a_data_folder() {
+        for broken in ["dangling link", "plain file"] {
+            let env = Env::new();
+            let before = made_and_deleted(&env, "Work");
+            // The profile lived on a volume that is not mounted: its path is a link into nowhere (or a stub).
+            let moved = env.dir.path().join("volume-data");
+            fs::rename(&before.data_dir, &moved).unwrap();
+            if broken == "dangling link" {
+                std::os::unix::fs::symlink(env.dir.path().join("Volumes/gone"), &before.data_dir)
+                    .unwrap();
+            } else {
+                fs::write(&before.data_dir, "stub").unwrap();
+            }
+
+            assert!(!kept(&env.ctx).unwrap()[0].data_exists, "{broken}");
+            let err = restore(&env.ctx, "work", None, &mut |_| {}).unwrap_err();
+            assert!(err.to_string().contains("not available"), "{broken}: {err}");
+            assert!(
+                err.to_string().contains("unmounted") || err.to_string().contains("not mounted")
+            );
+            assert!(env.ctx.store.list().unwrap().is_empty(), "{broken}");
+            assert_eq!(env.ctx.store.kept_profiles().unwrap().len(), 1, "{broken}");
+            assert_eq!(env.events(), ["build Work", "delete Work keep_data=true"]);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_real_folder_is_a_data_folder() {
+        let env = Env::new();
+        let before = made_and_deleted(&env, "Work");
+        let moved = env.dir.path().join("volume-data");
+        fs::rename(&before.data_dir, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &before.data_dir).unwrap();
+        assert!(kept(&env.ctx).unwrap()[0].data_exists);
+        restore(&env.ctx, "work", None, &mut |_| {}).unwrap();
+    }
+
+    #[test]
+    fn two_deleted_instances_with_one_slug_are_told_apart_by_their_ids() {
+        let env = Env::new();
+        let one = made_and_deleted(&env, "One");
+        let two = made_and_deleted(&env, "Two");
+        // An older store can hold two records that share a slug.
+        let path = env.ctx.store.path().to_path_buf();
+        let mut json: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        json["kept_profiles"][1]["slug"] = one.slug.clone().into();
+        fs::write(&path, serde_json::to_vec_pretty(&json).unwrap()).unwrap();
+
+        let err = restore(&env.ctx, &one.slug, None, &mut |_| {}).unwrap_err();
+        assert!(err.to_string().contains("more than one"), "{err}");
+        assert!(err.to_string().contains(&one.id.to_string()), "{err}");
+        assert!(err.to_string().contains(&two.id.to_string()), "{err}");
+        assert!(forget(&env.ctx, &one.slug).is_err());
+        assert_eq!(env.ctx.store.kept_profiles().unwrap().len(), 2);
+
+        let entries = kept(&env.ctx).unwrap();
+        assert_eq!(entries[0].id, one.id.to_string());
+        assert!(
+            crate::render::kept(&entries).contains(&two.id.to_string()),
+            "the table shows the ids"
+        );
+
+        let restored = restore(&env.ctx, &two.id.to_string(), None, &mut |_| {}).unwrap();
+        assert_eq!(restored.instance.id, two.id);
+        assert_eq!(restored.instance.data_dir, two.data_dir);
+        forget(&env.ctx, &one.id.to_string()).unwrap();
         assert!(env.ctx.store.kept_profiles().unwrap().is_empty());
     }
 

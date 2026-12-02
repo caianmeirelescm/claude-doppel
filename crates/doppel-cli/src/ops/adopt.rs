@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use doppel_core::{
-    BuildStep, IconSpec, Instance, NewInstance, Placement, palette, slugify, validate_name,
+    BuildStep, IconSpec, Instance, NewInstance, Placement, palette, paths, slugify, validate_name,
 };
 
 use crate::context::Context;
@@ -177,6 +177,8 @@ pub fn adopt(
         },
     })?;
 
+    // What the user selected, as the file system knows it: the clean-up below only touches this very folder.
+    let source_id = paths::file_id(&legacy.app_path);
     let result = (|| -> Result<(Instance, Vec<String>)> {
         if platform.is_running(&instance)? {
             return Err(doppel_core::Error::InstanceRunning(instance.name.clone()).into());
@@ -190,8 +192,17 @@ pub fn adopt(
             progress,
         )?;
         if !same_app(&legacy.app_path, &built.app_path) {
-            // A different name builds a new app next to the old one; the old one goes to the Trash.
-            if let Err(e) = platform.delete(&instance, true) {
+            // A different name builds a new app next to the old one; the old one goes to the Trash. A legacy copy
+            // has no instance id, so this is the explicit removal of exactly the selected copy: refused when
+            // something else sits at that path now.
+            let cleanup = if paths::file_id(&legacy.app_path) == source_id {
+                platform.remove_adoption_source(&legacy.app_path, &legacy.bundle_id)
+            } else {
+                Err(doppel_core::Error::Platform(
+                    "it is not the folder that was selected any more".to_owned(),
+                ))
+            };
+            if let Err(e) = cleanup {
                 warnings.push(format!(
                     "the new app is ready, but the old one at {} could not be moved to the Trash: {e}",
                     legacy.app_path.display()
@@ -382,10 +393,96 @@ mod tests {
             env.ctx.apps_dir.join("Legacy.app")
         );
         assert!(!app.exists());
+        // The copy that was selected is removed by its own explicit path (it has no instance id), not by `delete`.
         assert_eq!(
             env.events(),
-            ["build Legacy", "delete Legacy keep_data=true"]
+            [
+                "build Legacy",
+                "remove adoption source com.anthropic.claudefordesktop.legacytest"
+            ]
         );
+        assert!(outcome.warnings.iter().all(|w| !w.contains("Trash")));
+    }
+
+    #[test]
+    fn the_adoption_cleanup_leaves_a_folder_that_is_not_the_selected_one() {
+        use super::super::testing::Hook;
+        let env = Env::new();
+        let app = legacy_fixture(
+            &env.ctx.apps_dir,
+            "Claude Legacy.app",
+            "com.anthropic.claudefordesktop.legacytest",
+            Some(SCRIPT),
+            &[],
+        );
+        // Between the selection and the clean-up, someone replaces the folder at that path with another app.
+        let swap = app.clone();
+        env.log.lock().unwrap().on_poll = Some(Hook(Box::new(move || {
+            let held = swap.with_extension("held");
+            fs::rename(&swap, &held).unwrap();
+            legacy_fixture(
+                swap.parent().unwrap(),
+                "Claude Legacy.app",
+                "com.anthropic.claudefordesktop.stranger",
+                Some(SCRIPT),
+                &[],
+            );
+        })));
+        let outcome = adopt(&env.ctx, &app, Some("Legacy"), &mut |_| {}).unwrap();
+        assert!(app.is_dir(), "the other app at that path is not touched");
+        assert!(
+            !env.events().iter().any(|e| e.starts_with("remove")),
+            "{:?}",
+            env.events()
+        );
+        assert!(
+            outcome
+                .warnings
+                .iter()
+                .any(|w| w.contains("not the folder that was selected")),
+            "{:?}",
+            outcome.warnings
+        );
+    }
+
+    #[test]
+    fn adopt_refuses_an_identity_that_a_kept_profile_still_holds() {
+        let env = Env::new();
+        let app = legacy_fixture(
+            &env.ctx.apps_dir,
+            "Claude Legacy.app",
+            "com.anthropic.claudefordesktop.legacytest",
+            Some(SCRIPT),
+            &[],
+        );
+        // A deleted instance (data kept) had the very slug and bundle id this copy has.
+        let before = env
+            .ctx
+            .store
+            .add(NewInstance {
+                name: "Older".to_owned(),
+                icon: IconSpec::default(),
+                update_check: None,
+                claude_config_dir: None,
+                placement: Placement::Adopted {
+                    slug: "legacytest".to_owned(),
+                    bundle_id: "com.anthropic.claudefordesktop.legacytest".to_owned(),
+                    app_path: env.ctx.apps_dir.join("Older.app"),
+                    data_dir: env.dir.path().join("elsewhere/Claude-older"),
+                },
+            })
+            .unwrap();
+        env.ctx.store.remove_keeping_profile(before.id).unwrap();
+
+        let err = adopt(&env.ctx, &app, None, &mut |_| {})
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("doppel restore"), "{err}");
+        assert!(err.contains(&before.id.to_string()), "{err}");
+        assert!(env.ctx.store.list().unwrap().is_empty());
+        assert_eq!(env.ctx.store.kept_profiles().unwrap().len(), 1);
+        assert!(env.events().is_empty());
+        assert!(app.is_dir());
     }
 
     #[test]

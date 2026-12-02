@@ -263,6 +263,38 @@ mod tests {
     }
 
     #[test]
+    fn a_delete_while_the_rebuild_waits_for_the_instance_to_quit_builds_nothing() {
+        use super::super::testing::Hook;
+        let env = Env::new();
+        let instance = made(&env, "Work");
+        env.events(); // the creation build
+        env.log.lock().unwrap().events.clear();
+        // The instance is still quitting; while the rebuild waits, another process deletes it for good.
+        let store = env.ctx.store.clone();
+        let app = instance.app_path.clone();
+        let id = instance.id;
+        env.log.lock().unwrap().on_poll = Some(Hook(Box::new(move || {
+            store.remove(id).unwrap();
+            std::fs::remove_dir_all(&app).unwrap();
+        })));
+        let options = RebuildOptions {
+            launch: true,
+            ..fast()
+        };
+        let err = rebuild(&env.ctx, "work", &options, &mut |_| {})
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("was deleted"), "{err}");
+        assert!(
+            env.events().is_empty(),
+            "no build, no launch: {:?}",
+            env.events()
+        );
+        assert!(!instance.app_path.exists(), "no app was installed");
+        assert!(env.ctx.store.list().unwrap().is_empty());
+    }
+
+    #[test]
     fn launch_waits_for_the_running_instance_then_builds_and_opens_it() {
         let env = Env::new();
         made(&env, "Work");

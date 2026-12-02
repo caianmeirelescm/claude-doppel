@@ -273,12 +273,12 @@ impl Store {
         Ok(self.load()?.kept_profiles)
     }
 
-    /// Finds a kept profile by id (UUID), slug or name (case-insensitive), in that order.
+    /// Finds a kept profile by id (UUID), slug or name (case-insensitive), in that order. A slug or a name that
+    /// several records share is [`Error::AmbiguousKept`] (two instances can have had the same slug at different
+    /// times); the id always names exactly one.
     pub fn find_kept(&self, key: &str) -> Result<KeptProfile> {
         let kept = self.load()?.kept_profiles;
-        find_kept_position(&kept, key)
-            .map(|position| kept[position].clone())
-            .ok_or_else(|| Error::NotFound(key.to_owned()))
+        find_kept_position(&kept, key).map(|position| kept[position].clone())
     }
 
     /// The current settings.
@@ -353,16 +353,13 @@ impl Store {
                     {
                         return Err(Error::DuplicateBundleId(bundle_id));
                     }
-                    // The very same profile reached through another spelling (a symlinked parent, a different letter
-                    // case) is still the same profile: two instances on it would share an account, and deleting
-                    // one with its data would trash the other's live profile.
-                    if data
-                        .instances
-                        .iter()
-                        .any(|i| paths::same_dir(&i.data_dir, &data_dir))
-                    {
-                        return Err(Error::DuplicateDataDir(data_dir));
-                    }
+                    // Never next to or inside another profile (the same folder under another spelling, a parent or a
+                    // child): two instances on it would share an account, and deleting the outer one with its data
+                    // would trash the other's live profile.
+                    check_data_dir_free(&data.instances, &data_dir)?;
+                    // A deleted instance whose data was kept still owns its identity: adopting a copy with the
+                    // same slug, bundle id or folder would make the record impossible to restore.
+                    check_kept_free(&data.kept_profiles, &slug, &bundle_id, &data_dir)?;
                     (slug, bundle_id, app_path, data_dir)
                 }
             };
@@ -449,7 +446,8 @@ impl Store {
     /// Removes an instance like [`Store::remove`] and, in the same write, remembers it as a kept profile so it
     /// can be registered again with [`Store::restore_kept`]. Use it when the data directory stays on disk.
     ///
-    /// A profile that already exists for the same id, slug or data directory is replaced.
+    /// A record that already exists for the same id or the same data directory is replaced; records of other
+    /// instances are kept even when they share the slug.
     pub fn remove_keeping_profile(&self, id: Uuid) -> Result<(Instance, KeptProfile)> {
         self.modify(|data| {
             let position = data
@@ -479,8 +477,7 @@ impl Store {
         apps_dir: &Path,
     ) -> Result<(Instance, KeptProfile)> {
         self.modify(|data| {
-            let position = find_kept_position(&data.kept_profiles, key)
-                .ok_or_else(|| Error::NotFound(key.to_owned()))?;
+            let position = find_kept_position(&data.kept_profiles, key)?;
             let profile = data.kept_profiles[position].clone();
             let name = validate_name(name.unwrap_or(&profile.name))?;
             if data.instances.len() >= data.settings.effective_max_instances() {
@@ -500,13 +497,7 @@ impl Store {
             {
                 return Err(Error::DuplicateBundleId(profile.bundle_id));
             }
-            if data
-                .instances
-                .iter()
-                .any(|i| paths::same_dir(&i.data_dir, &profile.data_dir))
-            {
-                return Err(Error::DuplicateDataDir(profile.data_dir));
-            }
+            check_data_dir_free(&data.instances, &profile.data_dir)?;
 
             data.kept_profiles.remove(position);
             let id = if data.instances.iter().any(|i| i.id == profile.id) {
@@ -546,8 +537,7 @@ impl Store {
     /// Drops a kept profile and returns it. Only the record goes: nothing on disk is touched.
     pub fn forget_kept(&self, key: &str) -> Result<KeptProfile> {
         self.modify(|data| {
-            let position = find_kept_position(&data.kept_profiles, key)
-                .ok_or_else(|| Error::NotFound(key.to_owned()))?;
+            let position = find_kept_position(&data.kept_profiles, key)?;
             Ok(data.kept_profiles.remove(position))
         })
     }
@@ -627,26 +617,83 @@ impl Drop for LockGuard {
     }
 }
 
-/// Position of the kept profile that `key` names: by id (UUID), then slug, then name (case-insensitive).
-fn find_kept_position(kept: &[KeptProfile], key: &str) -> Option<usize> {
-    Uuid::parse_str(key)
+/// Position of the kept profile that `key` names: by id (UUID), then slug, then name (case-insensitive). A slug or
+/// name shared by several records is [`Error::AmbiguousKept`], never "the first one".
+fn find_kept_position(kept: &[KeptProfile], key: &str) -> Result<usize> {
+    if let Some(position) = Uuid::parse_str(key)
         .ok()
         .and_then(|id| kept.iter().position(|k| k.id == id))
-        .or_else(|| kept.iter().position(|k| k.slug == key))
-        .or_else(|| {
-            kept.iter()
-                .position(|k| k.name.to_lowercase() == key.to_lowercase())
-        })
+    {
+        return Ok(position);
+    }
+    let lowered = key.to_lowercase();
+    let by_slug: Vec<usize> = (0..kept.len()).filter(|&i| kept[i].slug == key).collect();
+    let by_name: Vec<usize> = (0..kept.len())
+        .filter(|&i| kept[i].name.to_lowercase() == lowered)
+        .collect();
+    for found in [by_slug, by_name] {
+        match found[..] {
+            [] => {}
+            [only] => return Ok(only),
+            _ => {
+                return Err(Error::AmbiguousKept {
+                    key: key.to_owned(),
+                    ids: found.iter().map(|&i| kept[i].id).collect(),
+                });
+            }
+        }
+    }
+    Err(Error::NotFound(key.to_owned()))
 }
 
-/// Adds `profile`, replacing a record of the same instance (same id, slug or data directory).
+/// Adds `profile`, replacing a record of the same instance (same id) or of the same profile folder (two records
+/// for one folder are pointless). Records that only share a slug or a name stay apart: they are different
+/// instances, told apart by their ids.
 fn put_kept(kept: &mut Vec<KeptProfile>, profile: KeptProfile) {
-    kept.retain(|k| {
-        k.id != profile.id
-            && k.slug != profile.slug
-            && !same_path_ignoring_case(&k.data_dir, &profile.data_dir)
-    });
+    kept.retain(|k| k.id != profile.id && !paths::same_dir(&k.data_dir, &profile.data_dir));
     kept.push(profile);
+}
+
+/// Refuses a data directory that is, holds or lies inside the folder of a registered instance.
+fn check_data_dir_free(instances: &[Instance], data_dir: &Path) -> Result<()> {
+    for instance in instances {
+        if paths::same_dir(&instance.data_dir, data_dir) {
+            return Err(Error::DuplicateDataDir(data_dir.to_path_buf()));
+        }
+        if paths::overlaps(&instance.data_dir, data_dir) {
+            return Err(Error::OverlappingDataDir {
+                data_dir: data_dir.to_path_buf(),
+                other: instance.data_dir.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Refuses an identity (slug, bundle id, data folder) that a kept profile still holds.
+fn check_kept_free(
+    kept: &[KeptProfile],
+    slug: &str,
+    bundle_id: &str,
+    data_dir: &Path,
+) -> Result<()> {
+    for record in kept {
+        let (what, value) = if record.slug == slug {
+            ("slug", slug.to_owned())
+        } else if record.bundle_id.eq_ignore_ascii_case(bundle_id) {
+            ("bundle id", bundle_id.to_owned())
+        } else if paths::overlaps(&record.data_dir, data_dir) {
+            ("data directory", data_dir.display().to_string())
+        } else {
+            continue;
+        };
+        return Err(Error::KeptConflict {
+            what,
+            value,
+            id: record.id,
+        });
+    }
+    Ok(())
 }
 
 fn ensure_name_free(instances: &[Instance], name: &str, except: Option<Uuid>) -> Result<()> {
@@ -887,27 +934,25 @@ mod tests {
             .unwrap();
         store.remove_keeping_profile(work.id).unwrap();
 
-        store
-            .add(adopted("Other", "work", "com.example.other", "/d/other"))
-            .unwrap();
+        // Adoption keeps clear of a kept identity, but a store written by an older version can hold one.
+        let take = |slug: &str, bundle_id: &str, data_dir: &str| {
+            raw_instance(&store, "Other", slug, bundle_id, data_dir)
+        };
+        let other = take("work", "com.example.other", "/d/other");
         assert!(matches!(
             store.restore_kept("work", None, &apps()),
             Err(Error::DuplicateSlug(_))
         ));
-        store.remove(store.find("other").unwrap().id).unwrap();
+        store.remove(other.id).unwrap();
 
-        store
-            .add(adopted("Other", "other", "COM.example.WORK", "/d/other"))
-            .unwrap();
+        let other = take("other", "COM.example.WORK", "/d/other");
         assert!(matches!(
             store.restore_kept("work", None, &apps()),
             Err(Error::DuplicateBundleId(_))
         ));
-        store.remove(store.find("other").unwrap().id).unwrap();
+        store.remove(other.id).unwrap();
 
-        store
-            .add(adopted("Other", "other", "com.example.other", "/D/Work"))
-            .unwrap();
+        take("other", "com.example.other", "/D/Work");
         assert!(matches!(
             store.restore_kept("work", None, &apps()),
             Err(Error::DuplicateDataDir(_))
@@ -1474,6 +1519,159 @@ mod tests {
             )),
             Err(Error::DuplicateDataDir(_))
         ));
+    }
+
+    // ---- review 3: kept profiles with a shared slug, overlapping data folders ----
+
+    /// Registers an instance behind the back of the adoption checks, as stores written by older versions can
+    /// hold: two instances that were deleted one after the other may share a slug.
+    fn raw_instance(
+        store: &Store,
+        name: &str,
+        slug: &str,
+        bundle_id: &str,
+        data_dir: &str,
+    ) -> Instance {
+        let mut instance = store.add(new_instance(name)).unwrap();
+        store
+            .modify(|data| {
+                let stored = data.instances.last_mut().unwrap();
+                stored.slug = slug.to_owned();
+                stored.bundle_id = bundle_id.to_owned();
+                stored.data_dir = PathBuf::from(data_dir);
+                instance = stored.clone();
+                Ok(())
+            })
+            .unwrap();
+        instance
+    }
+
+    #[test]
+    fn kept_profiles_that_share_a_slug_are_both_kept() {
+        let (_dir, store) = temp_store();
+        let one = raw_instance(&store, "One", "same", "com.example.one", "/d/one");
+        let two = raw_instance(&store, "Two", "same", "com.example.two", "/d/two");
+        store.remove_keeping_profile(one.id).unwrap();
+        store.remove_keeping_profile(two.id).unwrap();
+        let kept = store.kept_profiles().unwrap();
+        assert_eq!(kept.len(), 2, "{kept:?}");
+
+        // The same instance deleted twice, or two records of the very same folder, are still one record.
+        let again = raw_instance(&store, "One", "other", "com.example.o", "/D/ONE");
+        store.remove_keeping_profile(again.id).unwrap();
+        assert_eq!(store.kept_profiles().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_name_or_slug_that_matches_several_kept_profiles_is_ambiguous_and_the_id_picks_one() {
+        let (_dir, store) = temp_store();
+        let one = raw_instance(&store, "One", "same", "com.example.one", "/d/one");
+        let two = raw_instance(&store, "Two", "same", "com.example.two", "/d/two");
+        store.remove_keeping_profile(one.id).unwrap();
+        store.remove_keeping_profile(two.id).unwrap();
+
+        for lookup in [
+            store.find_kept("same").map(|_| ()),
+            store.forget_kept("same").map(|_| ()),
+            store.restore_kept("same", None, &apps()).map(|_| ()),
+        ] {
+            let message = lookup.unwrap_err().to_string();
+            assert!(message.contains("more than one"), "{message}");
+            assert!(message.contains(&one.id.to_string()), "{message}");
+            assert!(message.contains(&two.id.to_string()), "{message}");
+        }
+        assert_eq!(store.kept_profiles().unwrap().len(), 2, "nothing changed");
+        assert!(store.list().unwrap().is_empty());
+
+        // The id is exact.
+        assert_eq!(store.find_kept(&two.id.to_string()).unwrap().name, "Two");
+        let (restored, _) = store
+            .restore_kept(&one.id.to_string(), None, &apps())
+            .unwrap();
+        assert_eq!(restored.id, one.id);
+        assert_eq!(restored.data_dir, PathBuf::from("/d/one"));
+        // The other record is still there and now simply conflicts with the registered slug.
+        assert_eq!(store.kept_profiles().unwrap().len(), 1);
+        assert!(matches!(
+            store.restore_kept(&two.id.to_string(), None, &apps()),
+            Err(Error::DuplicateSlug(_))
+        ));
+        assert_eq!(store.forget_kept(&two.id.to_string()).unwrap().name, "Two");
+    }
+
+    #[test]
+    fn adoption_refuses_the_slug_or_bundle_id_of_a_kept_profile() {
+        let (_dir, store) = temp_store();
+        let work = store
+            .add(adopted("Work", "work", "com.example.work", "/d/work"))
+            .unwrap();
+        store.remove_keeping_profile(work.id).unwrap();
+
+        let err = store
+            .add(adopted("Legacy", "work", "com.example.legacy", "/d/legacy"))
+            .unwrap_err();
+        assert!(err.to_string().contains("kept"), "{err}");
+        assert!(err.to_string().contains(&work.id.to_string()), "{err}");
+        let err = store
+            .add(adopted("Legacy", "legacy", "COM.example.WORK", "/d/legacy"))
+            .unwrap_err();
+        assert!(err.to_string().contains("kept"), "{err}");
+        let err = store
+            .add(adopted("Legacy", "legacy", "com.example.legacy", "/D/Work"))
+            .unwrap_err();
+        assert!(err.to_string().contains("kept"), "{err}");
+        assert!(store.list().unwrap().is_empty());
+
+        // Once the record is forgotten the legacy copy can be adopted.
+        store.forget_kept(&work.id.to_string()).unwrap();
+        store
+            .add(adopted("Legacy", "work", "com.example.work", "/d/work"))
+            .unwrap();
+    }
+
+    #[test]
+    fn a_data_folder_inside_or_around_another_profile_is_refused() {
+        let (_dir, store) = temp_store();
+        store
+            .add(adopted(
+                "Parent",
+                "parent",
+                "com.example.parent",
+                "/d/Profiles",
+            ))
+            .unwrap();
+        for (slug, dir) in [("child", "/d/profiles/Claude-child"), ("up", "/d")] {
+            let err = store
+                .add(adopted("Other", slug, "com.example.other", dir))
+                .unwrap_err();
+            assert!(matches!(err, Error::OverlappingDataDir { .. }), "{err}");
+        }
+        // Unrelated siblings are fine, even with a shared name prefix.
+        store
+            .add(adopted(
+                "Sibling",
+                "sibling",
+                "com.example.sibling",
+                "/d/Profiles-2",
+            ))
+            .unwrap();
+    }
+
+    #[test]
+    fn restore_refuses_a_data_folder_that_overlaps_a_registered_one() {
+        let (_dir, store) = temp_store();
+        let child = store
+            .add(adopted("Child", "child", "com.example.child", "/d/p/child"))
+            .unwrap();
+        store.remove_keeping_profile(child.id).unwrap();
+        // Another instance took the parent folder meanwhile (only an older store can hold that; see above).
+        raw_instance(&store, "Parent", "parent", "com.example.parent", "/d/p");
+        let err = store
+            .restore_kept(&child.id.to_string(), None, &apps())
+            .unwrap_err();
+        assert!(matches!(err, Error::OverlappingDataDir { .. }), "{err}");
+        assert_eq!(store.kept_profiles().unwrap().len(), 1, "the record stays");
+        assert_eq!(store.list().unwrap().len(), 1);
     }
 
     // ---- update / remove ----

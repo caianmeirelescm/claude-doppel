@@ -113,6 +113,9 @@ impl From<CoreError> for ApiError {
             | CoreError::DuplicateSlug(_)
             | CoreError::DuplicateBundleId(_)
             | CoreError::DuplicateDataDir(_)
+            | CoreError::OverlappingDataDir { .. }
+            | CoreError::KeptConflict { .. }
+            | CoreError::AmbiguousKept { .. }
             | CoreError::MaxInstancesReached { .. }
             | CoreError::InvalidSetting { .. }
             | CoreError::InvalidVersion { .. }

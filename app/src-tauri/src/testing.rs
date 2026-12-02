@@ -69,14 +69,14 @@ impl Platform for Fake {
             warnings: vec!["fake warning".to_owned()],
         })
     }
-    fn delete(&self, instance: &Instance, keep_data: bool) -> CoreResult<()> {
+    fn delete(&self, instance: &Instance, keep_data: bool) -> CoreResult<Vec<String>> {
         self.log
             .lock()
             .unwrap()
             .events
             .push(format!("delete {} keep_data={keep_data}", instance.name));
         let _ = fs::remove_dir_all(&instance.app_path);
-        Ok(())
+        Ok(Vec::new())
     }
     fn is_running(&self, instance: &Instance) -> CoreResult<bool> {
         Ok(self

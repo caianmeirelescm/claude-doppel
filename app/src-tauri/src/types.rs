@@ -157,6 +157,8 @@ pub struct DeleteResult {
     pub data_kept: bool,
     /// Whether the instance can be brought back with `restore_kept_profile`: the data was kept and exists.
     pub restorable: bool,
+    /// Non-fatal problems (an app at the registered path that was not this instance's was left in place).
+    pub warnings: Vec<String>,
 }
 
 /// The outcome for one instance of `rebuild_outdated`.

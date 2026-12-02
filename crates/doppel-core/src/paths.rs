@@ -2,7 +2,8 @@
 //!
 //! Two paths can name the same folder through a symlinked parent, a different letter case (macOS and Windows
 //! volumes are case-insensitive by default) or a trailing slash. Anything that decides "is this the same
-//! profile?" before a folder is shared or trashed must go through [`same_dir`], never through string equality.
+//! profile?" before a folder is shared or trashed must go through [`same_dir`] (or [`overlaps`], when a folder inside
+//! another counts too), never through string equality.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -60,12 +61,43 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// The file system identity (device and inode) of `path`, followed through symlinks, when it exists and the
+/// platform can tell. Compare two reads of it to know that a path still names the very same folder.
+#[must_use]
+pub fn file_id(path: &Path) -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
+}
+
 /// Whether `a` and `b` are the same folder: equal after resolving symlinks and ignoring letter case, or the very
 /// same file system object when both exist. Neither has to exist.
 #[must_use]
 pub fn same_dir(a: &Path, b: &Path) -> bool {
     let (a, b) = (resolve(a), resolve(b));
     lowercase_parts(&a) == lowercase_parts(&b) || same_file(&a, &b)
+}
+
+/// Whether `a` and `b` overlap: they are the same folder, or one is inside the other (compared like [`same_dir`]:
+/// resolved symlinks, letter case ignored, and the file system identity of every folder above when it exists).
+/// Neither has to exist. Two profiles whose folders overlap are not independent: removing the outer one with its
+/// data takes the inner one along.
+#[must_use]
+pub fn overlaps(a: &Path, b: &Path) -> bool {
+    let (a, b) = (resolve(a), resolve(b));
+    let (parts_a, parts_b) = (lowercase_parts(&a), lowercase_parts(&b));
+    if parts_a.starts_with(&parts_b) || parts_b.starts_with(&parts_a) {
+        return true;
+    }
+    a.ancestors().any(|folder| same_file(folder, &b))
+        || b.ancestors().any(|folder| same_file(folder, &a))
 }
 
 #[cfg(test)]
@@ -79,6 +111,35 @@ mod tests {
         assert!(same_dir(&a, &tmp.path().join("data/claude-X")));
         assert!(same_dir(&a, &tmp.path().join("Data/Claude-x/")));
         assert!(!same_dir(&a, &tmp.path().join("Data/Claude-y")));
+    }
+
+    #[test]
+    fn overlapping_folders_are_equal_or_one_inside_the_other_in_both_directions() {
+        let tmp = tempfile::tempdir().unwrap();
+        let parent = tmp.path().join("Profiles");
+        let child = parent.join("Claude-x");
+        assert!(overlaps(&parent, &child));
+        assert!(overlaps(&child, &parent));
+        assert!(overlaps(&child, &tmp.path().join("profiles/CLAUDE-X/")));
+        assert!(overlaps(tmp.path(), &child));
+        assert!(overlaps(&child, tmp.path()));
+        // Siblings, also with a shared name prefix, do not overlap.
+        assert!(!overlaps(&child, &parent.join("Claude-xy")));
+        assert!(!overlaps(&parent, &tmp.path().join("Profiles-2")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn overlap_sees_through_symlinks_to_a_parent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir_all(real.join("Claude-x")).unwrap();
+        let alias = tmp.path().join("alias");
+        std::os::unix::fs::symlink(&real, &alias).unwrap();
+        assert!(overlaps(&alias, &real.join("Claude-x")));
+        assert!(overlaps(&real.join("Claude-x"), &alias));
+        assert!(overlaps(&alias.join("Claude-x/deeper"), &real));
+        assert!(!overlaps(&alias.join("Claude-y"), &real.join("Claude-x")));
     }
 
     #[cfg(unix)]

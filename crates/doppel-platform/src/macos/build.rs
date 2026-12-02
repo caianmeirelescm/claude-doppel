@@ -292,10 +292,7 @@ fn check_replaceable(
     if target.symlink_metadata().is_err() {
         return Ok(());
     }
-    let own_build = bundle::read_info(target)
-        .ok()
-        .and_then(|dict| bundle::string(&dict, bundle::KEY_INSTANCE_ID).map(str::to_owned))
-        .is_some_and(|id| id.eq_ignore_ascii_case(&instance.id.to_string()));
+    let own_build = bundle::is_built_for(target, &instance.id.to_string());
     let adopted_source = adoption_source.is_some_and(|source| paths::same_file(target, source));
     if own_build || adopted_source {
         Ok(())

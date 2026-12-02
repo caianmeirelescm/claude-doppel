@@ -16,7 +16,8 @@ pub const KEY_DATA_DIR: &str = "DoppelDataDir";
 /// Info.plist key with the instance's `CLAUDE_CONFIG_DIR`; the launcher reads it only as a fallback when the
 /// store is unreadable.
 pub const KEY_CLAUDE_CONFIG_DIR: &str = "DoppelClaudeConfigDir";
-const KEY_BUNDLE_ID: &str = "CFBundleIdentifier";
+/// Info.plist key with the bundle id.
+pub const KEY_BUNDLE_ID: &str = "CFBundleIdentifier";
 const KEY_DISPLAY_NAME: &str = "CFBundleDisplayName";
 const KEY_ICON_NAME: &str = "CFBundleIconName";
 const KEY_ICON_FILE: &str = "CFBundleIconFile";
@@ -129,6 +130,20 @@ pub fn is_claude_instance(dict: &Dictionary) -> bool {
         return false;
     }
     dict.contains_key(KEY_INSTANCE_ID) || id.starts_with(&format!("{OFFICIAL_BUNDLE_ID}."))
+}
+
+/// Whether the app at `app` is the one Doppel built for the instance with this id: a real folder (not a symlink)
+/// whose `DoppelInstanceId` is `instance_id`. The registered `app_path` proves nothing by itself, because the app
+/// may have been moved and something else may now sit there.
+pub fn is_built_for(app: &Path, instance_id: &str) -> bool {
+    let is_link = app
+        .symlink_metadata()
+        .map_or(true, |meta| meta.file_type().is_symlink());
+    !is_link
+        && read_info(app)
+            .ok()
+            .and_then(|dict| string(&dict, KEY_INSTANCE_ID).map(str::to_owned))
+            .is_some_and(|id| id.eq_ignore_ascii_case(instance_id))
 }
 
 /// Replaces `Contents/MacOS/Claude` with the launcher, keeping the original as `Claude-bin`.

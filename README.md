@@ -183,7 +183,10 @@ turning it off does not break the signature.
   with the same bundle id and data folder, so you are still signed in and macOS keeps its privacy permissions.
   (Creating a new instance with the same name does not reuse that data: it gets a fresh folder, such as
   `Claude-work-2`.) **Forget** removes an entry from that list without touching its data folder, which stays on
-  disk. If the data folder is gone, the entry can only be forgotten.
+  disk. If the data folder is gone or not available (an unmounted volume), the entry can only be forgotten. If two
+  entries could be mistaken for each other, `doppel restore` and `doppel forget` ask for the id shown by
+  `doppel list --kept`. Delete only moves an app to the Trash when it is that instance's own: an app that was moved
+  and replaced by another one is left alone, with a warning.
 - **Import an existing copy** (Settings or the menu next to **New instance**) takes over a hand-made copy of Claude
   (a `Claude.app` with a wrapper script and its own data folder), keeps its login and data, and rebuilds it with the
   Doppel launcher. The same as `doppel adopt`.
@@ -221,7 +224,7 @@ Commands:
 | `doppel edit <INSTANCE> [options]`                     | Renames or re-icons an instance, toggles its update check, sets its Claude Code folder.              |
 | `doppel rebuild <INSTANCE> \| --all \| --outdated`     | Rebuilds from the installed Claude. `--launch` waits for it to quit, rebuilds and reopens it.        |
 | `doppel delete <INSTANCE> [--keep-data] [-y]`          | Moves the app (and unless `--keep-data`, the data) to the Trash. Asks first unless `-y`.             |
-| `doppel restore <DELETED> [--name <NAME>]`             | Brings back a deleted instance (id, slug or name) with the same bundle id and data folder, and builds it. `--name` picks another name if the old one is taken. |
+| `doppel restore <DELETED> [--name <NAME>]`             | Brings back a deleted instance (id, slug or name; use the id when the name is ambiguous) with the same bundle id and data folder, and builds it. `--name` picks another name if the old one is taken. |
 | `doppel forget <DELETED>`                              | Drops the record of a deleted instance. The data folder is not touched and stays on disk.            |
 | `doppel adopt <APP> [--name <NAME>]`                   | Imports a hand-made copy of Claude and rebuilds it with the launcher.                                |
 | `doppel open <INSTANCE>` / `doppel quit <INSTANCE>`    | Opens or quits an instance.                                                                          |

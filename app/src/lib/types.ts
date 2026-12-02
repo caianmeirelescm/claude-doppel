@@ -179,6 +179,8 @@ export interface DeleteResult {
   data_kept: boolean;
   /** The instance was remembered and can be brought back with `restore_kept_profile`. */
   restorable: boolean;
+  /** Non-fatal problems, for example an app that was not this instance's and was left in place. */
+  warnings: string[];
 }
 
 /** A deleted instance whose login and data folder were kept (`doppel list --kept --json`). */

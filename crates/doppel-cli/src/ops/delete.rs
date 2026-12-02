@@ -1,9 +1,9 @@
 //! `doppel delete`: remove an instance, its app and (unless kept) its data.
 
-use doppel_core::{Instance, KeptProfile};
+use doppel_core::{Instance, KeptProfile, paths};
 
 use crate::context::Context;
-use crate::error::Result;
+use crate::error::{CliError, Result};
 use crate::icon;
 
 /// What [`delete`] removed.
@@ -16,11 +16,14 @@ pub struct DeleteOutcome {
     /// The record that lets the instance be restored with `doppel restore`: set when the data directory was kept
     /// and exists (an instance that never started has no data to keep).
     pub kept_profile: Option<KeptProfile>,
+    /// Non-fatal problems: an app at the registered path that is not this instance's (it was left in place).
+    pub warnings: Vec<String>,
 }
 
 /// Deletes the instance identified by `key` (id, slug or name).
 ///
-/// The app (and the data directory unless `keep_data`) goes to the Trash through the platform backend. The
+/// The app (and the data directory unless `keep_data`) goes to the Trash through the platform backend; an app at
+/// the registered path that is not this instance's own is left alone and reported in `warnings`. The
 /// store entry is removed only after that succeeded, so a refusal (for example because the instance is
 /// running) leaves everything as it was. When the data is kept, the instance is recorded as a kept profile in the
 /// same store write, so it can be restored later with the same slug, bundle id and data directory.
@@ -33,7 +36,10 @@ pub fn delete(ctx: &Context, key: &str, keep_data: bool) -> Result<DeleteOutcome
     let _lock = ctx.platform().lock_instance(&instance)?;
     // What a build that just finished recorded (its app path) is what must be removed.
     let instance = ctx.store.find(&instance.id.to_string())?;
-    ctx.platform().delete(&instance, keep_data)?;
+    if !keep_data {
+        refuse_to_trash_another_profile(ctx, &instance)?;
+    }
+    let warnings = ctx.platform().delete(&instance, keep_data)?;
     let kept_profile = if keep_data && instance.data_dir.symlink_metadata().is_ok() {
         Some(ctx.store.remove_keeping_profile(instance.id)?.1)
     } else {
@@ -48,7 +54,37 @@ pub fn delete(ctx: &Context, key: &str, keep_data: bool) -> Result<DeleteOutcome
         instance,
         data_kept: keep_data,
         kept_profile,
+        warnings,
     })
+}
+
+/// Deleting the data of `instance` must not take another profile along: a registered instance or a kept profile
+/// whose folder is inside this one (or the same). Registration refuses such folders, but a store written by an
+/// older version can hold them.
+fn refuse_to_trash_another_profile(ctx: &Context, instance: &Instance) -> Result<()> {
+    let others = ctx
+        .store
+        .list()?
+        .into_iter()
+        .filter(|other| other.id != instance.id)
+        .map(|other| (other.name, other.data_dir))
+        .chain(
+            ctx.store
+                .kept_profiles()?
+                .into_iter()
+                .map(|kept| (format!("{} (deleted, data kept)", kept.name), kept.data_dir)),
+        );
+    for (name, data_dir) in others {
+        if paths::overlaps(&instance.data_dir, &data_dir) {
+            return Err(CliError::invalid(format!(
+                "the data folder of {:?} ({}) overlaps the one of {name:?} ({}); deleting it would take that profile along. Nothing was deleted; delete with --keep-data, or move one of the folders first",
+                instance.name,
+                instance.data_dir.display(),
+                data_dir.display()
+            )));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -128,6 +164,49 @@ mod tests {
             env.log.lock().unwrap().lock_events,
             ["lock Work", "unlock Work in_store=false"]
         );
+    }
+
+    #[test]
+    fn a_foreign_app_at_the_registered_path_is_reported_and_the_entry_still_goes() {
+        let env = Env::new();
+        made(&env, "Work");
+        env.log.lock().unwrap().delete_warnings = vec!["Work.app was left in place".to_owned()];
+        let outcome = delete(&env.ctx, "work", false).unwrap();
+        assert_eq!(outcome.warnings, ["Work.app was left in place"]);
+        assert!(env.ctx.store.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn deleting_the_data_never_takes_another_profile_along() {
+        let env = Env::new();
+        made(&env, "Work");
+        made(&env, "Play");
+        let work = env.ctx.store.find("work").unwrap();
+        let play = env.ctx.store.find("play").unwrap();
+        // An older store can hold a profile inside another one's folder.
+        let inner = work.data_dir.join("Claude-play");
+        std::fs::create_dir_all(&inner).unwrap();
+        let path = env.ctx.store.path().to_path_buf();
+        let mut json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        json["instances"][1]["data_dir"] = inner.to_string_lossy().into_owned().into();
+        std::fs::write(&path, serde_json::to_vec_pretty(&json).unwrap()).unwrap();
+
+        let err = delete(&env.ctx, "work", false).unwrap_err().to_string();
+        assert!(err.contains("overlaps"), "{err}");
+        assert!(err.contains("Play"), "{err}");
+        assert_eq!(env.ctx.store.list().unwrap().len(), 2, "nothing changed");
+        assert!(work.app_path.exists(), "the app is untouched");
+        assert!(inner.is_dir());
+        assert!(!env.events().iter().any(|e| e.starts_with("delete")));
+
+        // The inner one is refused too (its folder is part of the other profile), and so is deleting the outer
+        // one's data while the inner profile is only kept. Keeping the data trashes none of it.
+        assert!(delete(&env.ctx, &play.id.to_string(), false).is_err());
+        delete(&env.ctx, "work", true).unwrap();
+        assert!(delete(&env.ctx, &play.id.to_string(), false).is_err());
+        delete(&env.ctx, &play.id.to_string(), true).unwrap();
+        assert!(inner.is_dir());
     }
 
     #[test]
