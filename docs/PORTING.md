@@ -30,9 +30,8 @@ matter for `BundleCopy`.
 
 Strategy: `Shortcut`. A shortcut (`.lnk`) starts the **installed** Claude with another data folder, so there is no
 copy to keep up to date. The approach was proven by
-[vodongha/claude-desktop-clone](https://github.com/vodongha/claude-desktop-clone) (MIT, PowerShell only, no GUI) and
-[Zoltak-Dev/ai-multi-instance](https://github.com/Zoltak-Dev/ai-multi-instance). What they found, and what it means
-for a Doppel backend:
+[vodongha/claude-desktop-clone](https://github.com/vodongha/claude-desktop-clone) (MIT, PowerShell only, no GUI).
+What it found, and what it means for a Doppel backend:
 
 - **MSIX path resolution.** Claude is installed as an MSIX package under `C:\Program Files\WindowsApps\Claude_<version>...\app\Claude.exe`.
   The path changes with every version, so a shortcut to a fixed path breaks on update. The launcher must resolve
