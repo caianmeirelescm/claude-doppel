@@ -1,23 +1,29 @@
-//! `doppel`: headless command-line interface for Doppel for Claude. Subcommands land in a later milestone.
+//! `doppel`: headless command-line interface for Doppel for Claude. The logic lives in the `doppel_cli` library.
+
+use std::process::ExitCode;
 
 use clap::Parser;
+use doppel_cli::args::Cli;
+use doppel_cli::error::CliError;
 
-/// Manage multiple isolated instances of the Claude Desktop app.
-#[derive(Debug, Parser)]
-#[command(name = "doppel", version, about)]
-struct Cli {}
-
-fn main() {
-    let _cli = Cli::parse();
+fn run() -> anyhow::Result<u8> {
+    let cli = Cli::parse();
+    Ok(doppel_cli::run::run(cli)?)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use clap::CommandFactory;
-
-    #[test]
-    fn cli_definition_is_valid() {
-        Cli::command().debug_assert();
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => ExitCode::from(code),
+        Err(error) => {
+            match error.downcast_ref::<CliError>() {
+                Some(CliError::BaseMissing) => eprintln!("{error}"),
+                _ => eprintln!("error: {error:#}"),
+            }
+            ExitCode::from(
+                error
+                    .downcast_ref::<CliError>()
+                    .map_or(doppel_cli::EXIT_FAILURE, CliError::exit_code),
+            )
+        }
     }
 }

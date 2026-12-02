@@ -783,8 +783,18 @@ dependencies = [
 name = "doppel-cli"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "chrono",
  "clap",
  "doppel-core",
+ "doppel-icons",
+ "doppel-platform",
+ "plist",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "uuid",
 ]
 
 [[package]]
