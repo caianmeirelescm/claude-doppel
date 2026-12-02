@@ -5,6 +5,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use doppel_core::paths;
 use doppel_core::{
     BuildOptions, BuildOutcome, BuildStep, Error, Instance, ProgressFn, Result, Version,
     validate_name,
@@ -121,9 +122,14 @@ pub(super) fn build(
     let name = validate_name(&instance.name)?;
     validate_bundle_id(&instance.bundle_id)?;
     // One build of an instance at a time across processes (GUI, CLI, launcher-spawned rebuilds), held until this
-    // function returns: staging, swap and the caller's metadata update right after. It is declared first so it is
-    // dropped last, after the staging folder has been cleaned up. A second builder fails fast.
-    let _build_lock = lock::acquire(&platform.lock_dir_path()?, instance)?;
+    // function returns: staging and swap. It is declared first so it is dropped last, after the staging folder has
+    // been cleaned up. A second builder fails fast. A caller that holds the lock itself (to also cover the
+    // metadata update right after the build, and a delete) says so with `lock_held`.
+    let _build_lock = if options.lock_held {
+        None
+    } else {
+        Some(lock::acquire(&platform.lock_dir_path()?, instance)?)
+    };
     guard::check_data_dir(&instance.data_dir, home)?;
     let data_dir = instance
         .data_dir
@@ -268,14 +274,16 @@ pub(super) fn build(
 
 /// Refuses to replace an existing `target` app unless it is certainly this instance's own app. A hand-made or
 /// foreign Claude copy that happens to sit at the same file name (say, an instance renamed to the file name of an
-/// unregistered legacy copy) is never touched, and neither is another instance's app, whatever its bundle id.
+/// unregistered legacy copy, or an instance whose app was moved away and another app now sits at its registered
+/// path) is never touched, and neither is another instance's app, whatever its bundle id.
 ///
-/// `target` may be replaced when any of these holds:
+/// `target` may be replaced when one of these holds:
 ///
-/// * its `DoppelInstanceId` is this instance's id (its own previous build);
-/// * it is the very same file as the app the instance is registered at (identity, not path text), which is the
-///   legacy copy itself when an adopted instance keeps its name;
-/// * the build adopts a legacy copy and `target` is exactly that copy (`adoption_source`, again by identity).
+/// * its `DoppelInstanceId` is this instance's id (its own previous build), which is the only way an ordinary
+///   create, rebuild or edit replaces anything. The registered `app_path` proves nothing: for an in-place
+///   rebuild it *is* `target`, so comparing the two would be comparing the app with itself;
+/// * the build adopts a legacy copy and `target` is exactly that copy (`adoption_source`, by identity, not by
+///   path text): the one explicit case of replacing an app that carries no instance id yet.
 fn check_replaceable(
     target: &Path,
     instance: &Instance,
@@ -288,9 +296,8 @@ fn check_replaceable(
         .ok()
         .and_then(|dict| bundle::string(&dict, bundle::KEY_INSTANCE_ID).map(str::to_owned))
         .is_some_and(|id| id.eq_ignore_ascii_case(&instance.id.to_string()));
-    let registered_app = guard::same_file(target, &instance.app_path);
-    let adopted_source = adoption_source.is_some_and(|source| guard::same_file(target, source));
-    if own_build || registered_app || adopted_source {
+    let adopted_source = adoption_source.is_some_and(|source| paths::same_file(target, source));
+    if own_build || adopted_source {
         Ok(())
     } else {
         Err(Error::Platform(format!(
@@ -409,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn the_registered_app_and_the_adoption_source_are_replaceable_by_identity() {
+    fn the_adoption_source_is_replaceable_by_identity_and_nothing_else_without_an_instance_id() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         let legacy = fake_app(
@@ -425,10 +432,10 @@ mod tests {
             None,
         );
 
-        // The instance is registered at the legacy path (adoption keeps it): same file, so replaceable.
+        // An in-place adoption: the instance is registered at the legacy path and the build targets it.
         let me = registered(dir, "Legacy", &legacy);
-        assert!(check_replaceable(&legacy, &me, None).is_ok());
-        assert!(check_replaceable(&stranger, &me, None).is_err());
+        assert!(check_replaceable(&legacy, &me, Some(&legacy)).is_ok());
+        assert!(check_replaceable(&stranger, &me, Some(&legacy)).is_err());
 
         // Renamed: the build targets another file name. Only the selected source of an adoption may be replaced.
         let renamed = registered(dir, "Renamed", &dir.join("Renamed.app"));
@@ -442,6 +449,45 @@ mod tests {
         assert!(check_replaceable(&legacy, &renamed, Some(&alias)).is_ok());
         assert!(check_replaceable(&alias, &renamed, Some(&legacy)).is_ok());
         assert!(check_replaceable(&stranger, &renamed, Some(&alias)).is_err());
+    }
+
+    #[test]
+    fn a_foreign_app_at_the_registered_path_is_never_replaced_by_a_normal_build() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        // The instance is registered at Work.app, but that app was moved away and someone else's app now sits at
+        // the path. For an in-place rebuild the target is the registered path itself.
+        let me = registered(dir, "Work", &dir.join("Work.app"));
+
+        let foreign = fake_app(dir, "Work.app", "com.example.foreign", None);
+        let err = check_replaceable(&foreign, &me, None)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("refusing to replace"), "{err}");
+
+        // Another Doppel instance's app (a different id) is just as foreign.
+        fs::remove_dir_all(&foreign).unwrap();
+        let other = fake_app(
+            dir,
+            "Work.app",
+            "com.anthropic.claudefordesktop.doppel.work",
+            Some("00000000-0000-0000-0000-000000000000"),
+        );
+        assert!(check_replaceable(&other, &me, None).is_err());
+        assert!(
+            other.join("Contents/Info.plist").is_file(),
+            "a refused check must leave the app alone"
+        );
+
+        // Its own build is still fine.
+        fs::remove_dir_all(&other).unwrap();
+        let own = fake_app(
+            dir,
+            "Work.app",
+            "com.anthropic.claudefordesktop.doppel.work",
+            Some(&me.id.to_string()),
+        );
+        assert!(check_replaceable(&own, &me, None).is_ok());
     }
 
     #[test]
@@ -479,6 +525,49 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(!err.contains("already being built"), "{err}");
+    }
+
+    #[test]
+    fn the_caller_can_hold_the_instance_lock_across_the_build_and_a_delete_is_refused_meanwhile() {
+        use doppel_core::Platform;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let apps = dir.join("apps");
+        let platform = MacPlatform::new()
+            .dest_dir(&apps)
+            .data_root(dir.join("data"))
+            .home(dir.join("home"))
+            .lock_dir(dir.join("locks"))
+            .launcher_path(dir.join("no-launcher"))
+            .register(false);
+        let me = registered(dir, "Work", &apps.join("Work.app"));
+        let app = fake_app(
+            &apps,
+            "Work.app",
+            "com.anthropic.claudefordesktop.doppel.work",
+            Some(&me.id.to_string()),
+        );
+
+        // The caller (the ops layer) holds the lock around the build and the store update.
+        let held = platform.lock_instance(&me).unwrap();
+        // A second process can neither build nor take the lock to delete.
+        let err = platform.lock_instance(&me).err().expect("busy").to_string();
+        assert!(err.contains("already being built"), "{err}");
+        // The build does not take the lock again (it would fail against its own caller): it gets as far as the
+        // missing launcher instead.
+        let options = BuildOptions {
+            lock_held: true,
+            ..BuildOptions::default()
+        };
+        let err = platform
+            .build(&me, &options, &mut |_| {})
+            .unwrap_err()
+            .to_string();
+        assert!(!err.contains("already being built"), "{err}");
+        assert!(app.exists());
+
+        drop(held);
+        assert!(platform.lock_instance(&me).is_ok());
     }
 
     #[test]

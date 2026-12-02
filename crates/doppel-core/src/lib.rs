@@ -2,6 +2,7 @@
 //! `Platform` trait that each operating-system backend implements.
 //!
 //! * [`model`]: [`Instance`], [`IconSpec`], [`Settings`], [`SigningChoice`].
+//! * [`paths`]: comparing folders by identity (symlinks, letter case) rather than by spelling.
 //! * [`slug`]: name validation, slugs and the identifiers derived from them.
 //! * [`version`]: numeric comparison of dotted versions such as `7.37095.0`.
 //! * [`store`]: the JSON store (`instances.json`) with schema migration, atomic writes and locking.
@@ -12,6 +13,7 @@
 
 pub mod error;
 pub mod model;
+pub mod paths;
 pub mod platform;
 pub mod slug;
 pub mod store;
@@ -23,9 +25,9 @@ pub use model::{
     NewInstance, Placement, Rgb, Settings, SigningChoice, palette,
 };
 pub use platform::{
-    BaseApp, BuildOptions, BuildOutcome, BuildStep, InstanceStrategy, LocalSigningAction,
-    LocalSigningOutcome, LocalSigningSetup, LocalSigningStatus, Platform, ProgressFn,
-    SigningIdentity,
+    BaseApp, BuildOptions, BuildOutcome, BuildStep, InstanceLock, InstanceStrategy,
+    LocalSigningAction, LocalSigningOutcome, LocalSigningSetup, LocalSigningStatus, NoLock,
+    Platform, ProgressFn, SigningIdentity,
 };
 pub use slug::{
     BUNDLE_ID_PREFIX, MAX_NAME_CHARS, OFFICIAL_APP_NAME, bundle_id_for, data_dir_for,

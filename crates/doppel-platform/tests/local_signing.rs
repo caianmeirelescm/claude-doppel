@@ -310,6 +310,7 @@ fn an_instance_signed_with_the_local_identity_satisfies_its_designated_requireme
                 signing: SigningChoice::DoppelLocal,
                 quit_if_running: false,
                 adoption_source: None,
+                lock_held: false,
             },
             &mut |step| steps.push(step),
         )
@@ -327,6 +328,7 @@ fn an_instance_signed_with_the_local_identity_satisfies_its_designated_requireme
                 signing: SigningChoice::Identity(sha1.clone()),
                 quit_if_running: false,
                 adoption_source: None,
+                lock_held: false,
             },
             &mut |step| steps.push(step),
         )

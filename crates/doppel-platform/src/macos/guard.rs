@@ -1,8 +1,8 @@
 //! Safety checks on paths that Doppel creates in or removes: the app destination and the data directory.
 
-use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 
+use doppel_core::paths::{lowercase_parts, resolve, same_file};
 use doppel_core::{Error, Result};
 
 /// The official app keeps its (work) data in `~/Library/Application Support/Claude`; no instance may ever use or
@@ -30,45 +30,6 @@ pub fn check_destination(dest: &Path, base_app: &Path) -> Result<()> {
         )));
     }
     Ok(())
-}
-
-/// `path` with the symlinks of its longest existing prefix resolved and the rest appended as written, so it works
-/// for folders that do not exist yet.
-fn resolve(path: &Path) -> PathBuf {
-    let mut rest = Vec::new();
-    let mut base = path;
-    loop {
-        if let Ok(real) = base.canonicalize() {
-            return rest.iter().rev().fold(real, |acc, part| acc.join(part));
-        }
-        match (base.parent(), base.file_name()) {
-            (Some(parent), Some(name)) => {
-                rest.push(name.to_owned());
-                base = parent;
-            }
-            _ => return path.to_path_buf(),
-        }
-    }
-}
-
-/// The normal components of `path` in lower case: macOS volumes are case-insensitive by default, so `claude` and
-/// `Claude` must count as the same folder even when the file system cannot be asked (the path does not exist).
-fn lowercase_parts(path: &Path) -> Vec<String> {
-    path.components()
-        .filter_map(|c| match c {
-            Component::Normal(part) => Some(part.to_string_lossy().to_lowercase()),
-            _ => None,
-        })
-        .collect()
-}
-
-/// Whether both paths exist and are the very same file or folder (same device and inode), whatever their spelling.
-pub(super) fn same_file(a: &Path, b: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    match (fs::metadata(a), fs::metadata(b)) {
-        (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
-        _ => false,
-    }
 }
 
 /// Whether `path` is `protected`, compared by identity when both exist and by case-insensitive components after
@@ -147,6 +108,9 @@ pub fn check_data_dir(data_dir: &Path, home: Option<&Path>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+
     use super::*;
 
     #[test]

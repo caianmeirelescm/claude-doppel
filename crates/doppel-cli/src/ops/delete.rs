@@ -20,8 +20,15 @@ pub struct DeleteOutcome {
 /// The app (and the data directory unless `keep_data`) goes to the Trash through the platform backend. The
 /// store entry is removed only after that succeeded, so a refusal (for example because the instance is
 /// running) leaves everything as it was.
+///
+/// Everything happens under the instance's lock ([`doppel_core::Platform::lock_instance`]): while a build of it is running in
+/// another process, the delete fails fast ("already being built") instead of trashing what that build is
+/// assembling and leaving it to install an app that has no store entry.
 pub fn delete(ctx: &Context, key: &str, keep_data: bool) -> Result<DeleteOutcome> {
     let instance = ctx.store.find(key)?;
+    let _lock = ctx.platform().lock_instance(&instance)?;
+    // What a build that just finished recorded (its app path) is what must be removed.
+    let instance = ctx.store.find(&instance.id.to_string())?;
     ctx.platform().delete(&instance, keep_data)?;
     ctx.store.remove(instance.id)?;
     icon::discard_managed(&ctx.home_dir(), &instance.icon);
@@ -71,6 +78,43 @@ mod tests {
         let outcome = delete(&env.ctx, "Work", true).unwrap();
         assert!(outcome.data_kept);
         assert_eq!(env.events().last().unwrap(), "delete Work keep_data=true");
+    }
+
+    #[test]
+    fn delete_fails_fast_while_the_instance_is_being_built() {
+        let env = Env::new();
+        made(&env, "Work");
+        let work = env.ctx.store.find("work").unwrap();
+        // Another process is building it (it holds the instance lock).
+        let building = env.ctx.platform().lock_instance(&work).unwrap();
+
+        let err = delete(&env.ctx, "work", false).unwrap_err().to_string();
+        assert!(err.contains("already being built"), "{err}");
+        assert_eq!(env.ctx.store.list().unwrap().len(), 1, "still registered");
+        assert!(work.app_path.exists(), "the app is untouched");
+        assert!(
+            !env.events().iter().any(|e| e.starts_with("delete")),
+            "{:?}",
+            env.events()
+        );
+
+        // Once the build is over the delete goes through.
+        drop(building);
+        delete(&env.ctx, "work", false).unwrap();
+        assert!(env.ctx.store.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_app_and_the_store_entry_are_removed_under_the_lock() {
+        let env = Env::new();
+        made(&env, "Work");
+        env.log.lock().unwrap().lock_events.clear();
+        delete(&env.ctx, "work", false).unwrap();
+        // Released only after the store entry was gone.
+        assert_eq!(
+            env.log.lock().unwrap().lock_events,
+            ["lock Work", "unlock Work in_store=false"]
+        );
     }
 
     #[test]
