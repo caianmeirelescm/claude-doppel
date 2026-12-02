@@ -103,8 +103,22 @@ pub struct ColorPair {
 }
 
 /// Built-in icon color presets. The first one matches the existing hand-made "Claude Personal".
+///
+/// This list mirrors `doppel_icons::PRESETS` (same ids, labels and colors, in the same order); that crate is the
+/// source of truth and a test in `doppel-cli` keeps the two in sync.
 pub mod palette {
     use super::{ColorPair, Rgb};
+
+    /// A named color pair.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Entry {
+        /// Stable identifier (for example `blue-white`).
+        pub id: &'static str,
+        /// Human-readable name.
+        pub label: &'static str,
+        /// The colors.
+        pub colors: ColorPair,
+    }
 
     /// Off-white background, orange star (the icon of the existing "Claude Personal").
     pub const WHITE_ORANGE: ColorPair = ColorPair {
@@ -113,12 +127,12 @@ pub mod palette {
     };
     /// Dark background, orange star.
     pub const DARK_ORANGE: ColorPair = ColorPair {
-        bg: Rgb::from_u32(0x262624),
+        bg: Rgb::from_u32(0x1F1E1D),
         star: Rgb::from_u32(0xD97757),
     };
     /// Blue background, white star.
     pub const BLUE_WHITE: ColorPair = ColorPair {
-        bg: Rgb::from_u32(0x3B6FD4),
+        bg: Rgb::from_u32(0x3B6FD8),
         star: Rgb::from_u32(0xFFFFFF),
     };
     /// Green background, white star.
@@ -128,12 +142,12 @@ pub mod palette {
     };
     /// Purple background, white star.
     pub const PURPLE_WHITE: ColorPair = ColorPair {
-        bg: Rgb::from_u32(0x7B4FC9),
+        bg: Rgb::from_u32(0x7B5CD6),
         star: Rgb::from_u32(0xFFFFFF),
     };
-    /// Rose background, white star.
-    pub const ROSE_WHITE: ColorPair = ColorPair {
-        bg: Rgb::from_u32(0xD6457A),
+    /// Red background, white star.
+    pub const RED_WHITE: ColorPair = ColorPair {
+        bg: Rgb::from_u32(0xC8433C),
         star: Rgb::from_u32(0xFFFFFF),
     };
     /// Teal background, white star.
@@ -141,22 +155,54 @@ pub mod palette {
         bg: Rgb::from_u32(0x1F8A8A),
         star: Rgb::from_u32(0xFFFFFF),
     };
-    /// Graphite background, white star.
-    pub const GRAPHITE_WHITE: ColorPair = ColorPair {
-        bg: Rgb::from_u32(0x4A4A48),
-        star: Rgb::from_u32(0xFFFFFF),
+    /// Amber background, dark star.
+    pub const AMBER_DARK: ColorPair = ColorPair {
+        bg: Rgb::from_u32(0xF2B134),
+        star: Rgb::from_u32(0x1F1E1D),
     };
 
-    /// All presets with their display names, in the order the UI shows them.
-    pub const ALL: &[(&str, ColorPair)] = &[
-        ("White / Orange", WHITE_ORANGE),
-        ("Dark / Orange", DARK_ORANGE),
-        ("Blue / White", BLUE_WHITE),
-        ("Green / White", GREEN_WHITE),
-        ("Purple / White", PURPLE_WHITE),
-        ("Rose / White", ROSE_WHITE),
-        ("Teal / White", TEAL_WHITE),
-        ("Graphite / White", GRAPHITE_WHITE),
+    /// All presets, in the order the UI shows them.
+    pub const ALL: &[Entry] = &[
+        Entry {
+            id: "white-orange",
+            label: "White and orange",
+            colors: WHITE_ORANGE,
+        },
+        Entry {
+            id: "dark-orange",
+            label: "Dark and orange",
+            colors: DARK_ORANGE,
+        },
+        Entry {
+            id: "blue-white",
+            label: "Blue",
+            colors: BLUE_WHITE,
+        },
+        Entry {
+            id: "green-white",
+            label: "Green",
+            colors: GREEN_WHITE,
+        },
+        Entry {
+            id: "purple-white",
+            label: "Purple",
+            colors: PURPLE_WHITE,
+        },
+        Entry {
+            id: "red-white",
+            label: "Red",
+            colors: RED_WHITE,
+        },
+        Entry {
+            id: "teal-white",
+            label: "Teal",
+            colors: TEAL_WHITE,
+        },
+        Entry {
+            id: "amber-dark",
+            label: "Amber",
+            colors: AMBER_DARK,
+        },
     ];
 }
 
@@ -445,7 +491,21 @@ mod tests {
     fn white_orange_matches_the_existing_personal_icon() {
         assert_eq!(palette::WHITE_ORANGE.bg.to_hex(), "#FAF9F5");
         assert_eq!(palette::WHITE_ORANGE.star.to_hex(), "#D97757");
-        assert_eq!(palette::ALL[0].1, palette::WHITE_ORANGE);
+        assert_eq!(palette::ALL[0].id, "white-orange");
+        assert_eq!(palette::ALL[0].colors, palette::WHITE_ORANGE);
+    }
+
+    #[test]
+    fn palette_ids_are_unique_and_kebab_case() {
+        for (i, entry) in palette::ALL.iter().enumerate() {
+            assert!(crate::is_valid_slug(entry.id), "{}", entry.id);
+            assert!(!entry.label.is_empty());
+            assert!(
+                palette::ALL[i + 1..]
+                    .iter()
+                    .all(|other| other.id != entry.id)
+            );
+        }
     }
 
     #[test]

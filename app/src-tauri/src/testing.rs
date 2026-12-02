@@ -1,0 +1,226 @@
+//! A fake backend and a temporary environment for the tests of the command layer (no window, no real apps).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use doppel_cli::{Context, PlatformFactory};
+use doppel_core::{
+    BaseApp, BuildOptions, BuildOutcome, BuildStep, Error, Instance, InstanceStrategy, Platform,
+    ProgressFn, Result as CoreResult, SigningIdentity, Store, Version,
+};
+
+use crate::events::{Event, EventSink};
+use crate::state::AppState;
+
+/// What the fake backend did and how it behaves.
+#[derive(Debug, Default)]
+pub struct Log {
+    pub events: Vec<String>,
+    pub running: Vec<PathBuf>,
+    pub fail_builds: bool,
+    pub identities: Vec<SigningIdentity>,
+}
+
+/// A [`Platform`] that builds empty folders.
+#[derive(Debug, Clone)]
+pub struct Fake {
+    pub dest: PathBuf,
+    pub base: Option<BaseApp>,
+    pub log: Arc<Mutex<Log>>,
+}
+
+impl Platform for Fake {
+    fn strategy(&self) -> InstanceStrategy {
+        InstanceStrategy::BundleCopy
+    }
+    fn discover_base(&self) -> CoreResult<BaseApp> {
+        self.base.clone().ok_or(Error::BaseAppNotFound)
+    }
+    fn base_version(&self) -> CoreResult<Version> {
+        Ok(self.discover_base()?.version)
+    }
+    fn build(
+        &self,
+        instance: &Instance,
+        options: &BuildOptions,
+        progress: ProgressFn<'_>,
+    ) -> CoreResult<BuildOutcome> {
+        let mut log = self.log.lock().unwrap();
+        log.events.push(format!("build {}", instance.name));
+        if log.fail_builds {
+            return Err(Error::Platform("build failed on purpose".into()));
+        }
+        drop(log);
+        progress(BuildStep::Validate);
+        progress(BuildStep::Copy);
+        let base = options.base.clone().unwrap();
+        let app_path = self.dest.join(format!("{}.app", instance.name));
+        fs::create_dir_all(app_path.join("Contents")).unwrap();
+        progress(BuildStep::Done);
+        Ok(BuildOutcome {
+            app_path,
+            built_from_version: base.version,
+            warnings: vec!["fake warning".to_owned()],
+        })
+    }
+    fn delete(&self, instance: &Instance, keep_data: bool) -> CoreResult<()> {
+        self.log
+            .lock()
+            .unwrap()
+            .events
+            .push(format!("delete {} keep_data={keep_data}", instance.name));
+        let _ = fs::remove_dir_all(&instance.app_path);
+        Ok(())
+    }
+    fn is_running(&self, instance: &Instance) -> CoreResult<bool> {
+        Ok(self
+            .log
+            .lock()
+            .unwrap()
+            .running
+            .contains(&instance.app_path))
+    }
+    fn quit(&self, instance: &Instance) -> CoreResult<()> {
+        self.log
+            .lock()
+            .unwrap()
+            .events
+            .push(format!("quit {}", instance.name));
+        Ok(())
+    }
+    fn launch(&self, instance: &Instance) -> CoreResult<()> {
+        self.log
+            .lock()
+            .unwrap()
+            .events
+            .push(format!("launch {}", instance.name));
+        Ok(())
+    }
+    fn signing_identities(&self) -> CoreResult<Vec<SigningIdentity>> {
+        Ok(self.log.lock().unwrap().identities.clone())
+    }
+}
+
+/// A sink that records the events.
+#[derive(Default)]
+pub struct Recorder(pub Mutex<Vec<Event>>);
+
+impl EventSink for Recorder {
+    fn emit(&self, event: Event) {
+        self.0.lock().unwrap().push(event);
+    }
+}
+
+impl Recorder {
+    pub fn names(&self) -> Vec<&'static str> {
+        self.0.lock().unwrap().iter().map(Event::name).collect()
+    }
+}
+
+/// Writes `Info.plist` (XML) with string entries into `<app>/Contents/`.
+pub fn write_plist(app: &Path, entries: &[(&str, &str)]) {
+    let mut xml = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n",
+    );
+    for (key, value) in entries {
+        xml.push_str(&format!("<key>{key}</key><string>{value}</string>\n"));
+    }
+    xml.push_str("</dict></plist>\n");
+    fs::create_dir_all(app.join("Contents")).unwrap();
+    fs::write(app.join("Contents/Info.plist"), xml).unwrap();
+}
+
+/// A folder that looks like the official Claude app (an Info.plist, a main binary and an icon).
+pub fn fake_claude_app(dir: &Path, version: &str) -> PathBuf {
+    let app = dir.join("Claude.app");
+    write_plist(
+        &app,
+        &[
+            ("CFBundleIdentifier", "com.anthropic.claudefordesktop"),
+            ("CFBundleShortVersionString", version),
+            ("CFBundleIconFile", "electron"),
+        ],
+    );
+    fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+    fs::write(app.join("Contents/MacOS/Claude"), "x").unwrap();
+    fs::create_dir_all(app.join("Contents/Resources")).unwrap();
+    fs::write(
+        app.join("Contents/Resources/electron.icns"),
+        doppel_icons::to_icns(&synthetic_base_icon()).unwrap(),
+    )
+    .unwrap();
+    app
+}
+
+/// A small stand-in for the Claude icon: an orange square with a white star-like cross.
+pub fn synthetic_base_icon() -> doppel_icons::RgbaImage {
+    doppel_icons::RgbaImage::from_fn(128, 128, |x, y| {
+        let cross = x.abs_diff(64) < 8 || y.abs_diff(64) < 8;
+        if cross {
+            image::Rgba([255, 255, 255, 255])
+        } else {
+            image::Rgba([217, 119, 87, 255])
+        }
+    })
+}
+
+/// A temporary world: store, apps folder, data folder, a fake official app and the fake backend.
+pub struct Env {
+    pub dir: tempfile::TempDir,
+    pub state: AppState,
+    pub log: Arc<Mutex<Log>>,
+    pub claude: PathBuf,
+}
+
+impl Env {
+    pub fn new() -> Self {
+        Self::with_base(Some("2.0.0"))
+    }
+
+    pub fn with_base(version: Option<&str>) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let apps = root.join("apps");
+        fs::create_dir_all(&apps).unwrap();
+        let claude = fake_claude_app(&root, version.unwrap_or("2.0.0"));
+        let base = version.map(|v| BaseApp {
+            path: claude.clone(),
+            version: Version::parse(v).unwrap(),
+        });
+        let log = Arc::new(Mutex::new(Log::default()));
+        let home = root.join("home");
+        let data = root.join("data");
+        let make: crate::state::ContextFactory = {
+            let (log, apps, home, data) = (log.clone(), apps.clone(), home, data);
+            Arc::new(move || {
+                let factory: PlatformFactory = {
+                    let (log, base) = (log.clone(), base.clone());
+                    Arc::new(move |dest: &Path| {
+                        Ok(Box::new(Fake {
+                            dest: dest.to_path_buf(),
+                            base: base.clone(),
+                            log: log.clone(),
+                        }) as Box<dyn Platform>)
+                    })
+                };
+                Context::new(Store::in_dir(&home), apps.clone(), data.clone(), factory)
+                    .map_err(Into::into)
+            })
+        };
+        Self {
+            dir,
+            state: AppState::new(make),
+            log,
+            claude,
+        }
+    }
+
+    pub fn ctx(&self) -> Context {
+        self.state.context().unwrap()
+    }
+
+    pub fn events(&self) -> Vec<String> {
+        self.log.lock().unwrap().events.clone()
+    }
+}

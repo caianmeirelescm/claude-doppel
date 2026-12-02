@@ -1,5 +1,34 @@
-//! Tauri backend of Doppel for Claude. Commands that call into `doppel-core` and `doppel-platform` land in a
-//! later milestone.
+//! Tauri backend of Doppel for Claude.
+//!
+//! The windows talk to the Rust side through the commands of [`commands`] and the events of [`events`]; the
+//! logic lives in [`service`], which calls the same operations as the `doppel` command line
+//! (`doppel_cli::ops`).
+//!
+//! * [`error`]: [`ApiError`](error::ApiError), `{ code, message }`;
+//! * [`types`]: what commands take and return;
+//! * [`events`]: `build-progress`, `build-finished`, `build-failed`, `base-app-changed`;
+//! * [`state`]: the build lock, the context factory and the icon cache;
+//! * [`watcher`]: notices Claude Desktop being installed or removed.
+
+pub mod commands;
+pub mod error;
+pub mod events;
+pub mod service;
+pub mod state;
+pub mod types;
+pub mod watcher;
+
+#[cfg(test)]
+mod testing;
+
+use tauri::Manager;
+
+use crate::commands::TauriSink;
+use crate::state::AppState;
+use crate::watcher::WatchHandle;
+
+/// Keeps the folder watch alive for as long as the app runs.
+struct Watch(#[allow(dead_code)] Option<WatchHandle>);
 
 /// Builds and runs the Tauri application.
 ///
@@ -9,6 +38,38 @@
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .manage(AppState::for_system())
+        .setup(|app| {
+            let state = app.state::<AppState>().inner().clone();
+            // Not being able to watch only costs the automatic "Claude appeared" hint: the welcome screen
+            // still has its "check again" button.
+            let handle = watcher::start(&state, TauriSink(app.handle().clone())).ok();
+            app.manage(Watch(handle));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::get_status,
+            commands::list_instances,
+            commands::create_instance,
+            commands::edit_instance,
+            commands::rebuild_instance,
+            commands::rebuild_outdated,
+            commands::delete_instance,
+            commands::open_instance,
+            commands::quit_instance,
+            commands::login_plan,
+            commands::login_execute,
+            commands::doctor,
+            commands::get_settings,
+            commands::set_setting,
+            commands::list_presets,
+            commands::preview_icon,
+            commands::pick_base_app,
+            commands::open_download_page,
+            commands::signing_identities,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Doppel for Claude");
 }

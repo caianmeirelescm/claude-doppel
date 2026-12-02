@@ -1,0 +1,245 @@
+//! The Tauri commands: thin wrappers that open a context on a worker thread and call [`crate::service`].
+//!
+//! Every command is `async`, runs its blocking work with `spawn_blocking` and returns `Result<T, ApiError>`.
+//! The operations that build or delete apps first take the build lock and fail with `busy` when another one is
+//! running.
+
+use std::path::PathBuf;
+
+use doppel_core::IconSpec;
+use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_opener::OpenerExt;
+
+use crate::error::{ApiError, ApiResult, ErrorCode};
+use crate::events::{Event, EventSink};
+use crate::service;
+use crate::state::AppState;
+use crate::types::{
+    AppStatus, BaseInfo, BuildResult, CreateInstanceRequest, DoctorReport, EditInstanceRequest,
+    InstanceList, LoginPlan, LoginResult, PresetInfo, RebuildSummary, SettingsView,
+    SigningIdentity,
+};
+
+/// Sends events to the windows.
+pub struct TauriSink(pub AppHandle);
+
+impl EventSink for TauriSink {
+    fn emit(&self, event: Event) {
+        let _ = self.0.emit(event.name(), event.payload());
+    }
+}
+
+/// Runs `work` on a blocking thread.
+async fn blocking<T, F>(work: F) -> ApiResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> ApiResult<T> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|e| ApiError::failed(format!("the operation stopped unexpectedly: {e}")))?
+}
+
+/// Runs `work` with a context, on a blocking thread.
+async fn with_context<T, F>(state: &AppState, work: F) -> ApiResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&doppel_cli::Context) -> ApiResult<T> + Send + 'static,
+{
+    let state = state.clone();
+    blocking(move || work(&state.context()?)).await
+}
+
+/// Like [`with_context`], but holds the build lock for the whole operation.
+async fn with_build_lock<T, F>(state: &AppState, work: F) -> ApiResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&doppel_cli::Context) -> ApiResult<T> + Send + 'static,
+{
+    let guard = state.try_busy()?;
+    let state = state.clone();
+    blocking(move || {
+        let _guard = guard;
+        work(&state.context()?)
+    })
+    .await
+}
+
+/// Whether Claude Desktop is found, how many instances exist and whether signing is ready.
+#[tauri::command]
+pub async fn get_status(state: State<'_, AppState>) -> ApiResult<AppStatus> {
+    let state = state.inner().clone();
+    blocking(move || match state.context() {
+        Ok(ctx) => service::status(&ctx),
+        Err(error) if error.code == ErrorCode::Unsupported => Ok(service::unsupported_status()),
+        Err(error) => Err(error),
+    })
+    .await
+}
+
+/// The instances with status and running state.
+#[tauri::command]
+pub async fn list_instances(state: State<'_, AppState>) -> ApiResult<InstanceList> {
+    with_context(state.inner(), service::list_instances).await
+}
+
+/// Creates and builds an instance (events: `build-progress`, `build-finished` / `build-failed`).
+#[tauri::command]
+pub async fn create_instance(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    req: CreateInstanceRequest,
+) -> ApiResult<BuildResult> {
+    with_build_lock(state.inner(), move |ctx| {
+        service::create_instance(ctx, &TauriSink(app), req)
+    })
+    .await
+}
+
+/// Edits an instance; rebuilds when the name or the icon changed (same events as `create_instance`).
+#[tauri::command]
+pub async fn edit_instance(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    key: String,
+    req: EditInstanceRequest,
+) -> ApiResult<BuildResult> {
+    with_build_lock(state.inner(), move |ctx| {
+        service::edit_instance(ctx, &TauriSink(app), &key, req)
+    })
+    .await
+}
+
+/// Rebuilds an instance from the installed Claude app; `launch` opens it afterwards.
+#[tauri::command]
+pub async fn rebuild_instance(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    key: String,
+    launch: bool,
+) -> ApiResult<BuildResult> {
+    with_build_lock(state.inner(), move |ctx| {
+        service::rebuild_instance(ctx, &TauriSink(app), &key, launch)
+    })
+    .await
+}
+
+/// Rebuilds every instance built from an older Claude, one by one.
+#[tauri::command]
+pub async fn rebuild_outdated(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> ApiResult<RebuildSummary> {
+    with_build_lock(state.inner(), move |ctx| {
+        service::rebuild_outdated(ctx, &TauriSink(app))
+    })
+    .await
+}
+
+/// Deletes an instance (app and, unless `keep_data`, data go to the Trash).
+#[tauri::command]
+pub async fn delete_instance(
+    state: State<'_, AppState>,
+    key: String,
+    keep_data: bool,
+) -> ApiResult<()> {
+    with_build_lock(state.inner(), move |ctx| {
+        service::delete_instance(ctx, &key, keep_data)
+    })
+    .await
+}
+
+/// Opens an instance.
+#[tauri::command]
+pub async fn open_instance(state: State<'_, AppState>, key: String) -> ApiResult<()> {
+    with_context(state.inner(), move |ctx| service::open_instance(ctx, &key)).await
+}
+
+/// Asks an instance to quit.
+#[tauri::command]
+pub async fn quit_instance(state: State<'_, AppState>, key: String) -> ApiResult<()> {
+    with_context(state.inner(), move |ctx| service::quit_instance(ctx, &key)).await
+}
+
+/// The running apps a login would quit. Show it and ask before calling `login_execute`.
+#[tauri::command]
+pub async fn login_plan(state: State<'_, AppState>, key: String) -> ApiResult<LoginPlan> {
+    with_context(state.inner(), move |ctx| service::login_plan(ctx, &key)).await
+}
+
+/// Quits the apps of the plan and opens the instance. `confirmed` are the labels the user saw in the plan.
+#[tauri::command]
+pub async fn login_execute(
+    state: State<'_, AppState>,
+    key: String,
+    confirmed: Option<Vec<String>>,
+) -> ApiResult<LoginResult> {
+    with_context(state.inner(), move |ctx| {
+        service::login_execute(ctx, &key, confirmed.as_deref())
+    })
+    .await
+}
+
+/// Checks every instance and the environment.
+#[tauri::command]
+pub async fn doctor(state: State<'_, AppState>) -> ApiResult<DoctorReport> {
+    with_context(state.inner(), service::run_doctor).await
+}
+
+/// The settings.
+#[tauri::command]
+pub async fn get_settings(state: State<'_, AppState>) -> ApiResult<SettingsView> {
+    with_context(state.inner(), service::get_settings).await
+}
+
+/// Changes one setting and returns the settings afterwards.
+#[tauri::command]
+pub async fn set_setting(
+    state: State<'_, AppState>,
+    key: String,
+    value: String,
+) -> ApiResult<SettingsView> {
+    with_context(state.inner(), move |ctx| {
+        service::set_setting(ctx, &key, &value)
+    })
+    .await
+}
+
+/// The color presets of the icon editor.
+#[tauri::command]
+pub async fn list_presets() -> ApiResult<Vec<PresetInfo>> {
+    Ok(service::list_presets())
+}
+
+/// Renders the icon as a 256 px PNG, base64-encoded.
+#[tauri::command]
+pub async fn preview_icon(state: State<'_, AppState>, spec: IconSpec) -> ApiResult<String> {
+    let inner = state.inner().clone();
+    with_context(state.inner(), move |ctx| {
+        service::preview_icon(ctx, inner.base_icons(), &spec)
+    })
+    .await
+}
+
+/// Validates an app picked as "Claude is installed elsewhere" and saves it in the settings.
+#[tauri::command]
+pub async fn pick_base_app(state: State<'_, AppState>, path: String) -> ApiResult<BaseInfo> {
+    with_context(state.inner(), move |ctx| {
+        service::pick_base_app(ctx, &PathBuf::from(path))
+    })
+    .await
+}
+
+/// Opens the download page of Claude Desktop in the default browser.
+#[tauri::command]
+pub async fn open_download_page(app: AppHandle) -> ApiResult<()> {
+    app.opener()
+        .open_url(service::DOWNLOAD_URL, None::<&str>)
+        .map_err(|e| ApiError::failed(format!("cannot open the browser: {e}")))
+}
+
+/// The code-signing identities of the keychain.
+#[tauri::command]
+pub async fn signing_identities(state: State<'_, AppState>) -> ApiResult<Vec<SigningIdentity>> {
+    with_context(state.inner(), service::signing_identities).await
+}

@@ -28,6 +28,17 @@ uma por conta. O plano completo, com arquitetura, marcos (M0–M8) e verificaç�
 - `app/src-tauri` embute `app/dist` em tempo de compilação (`tauri::generate_context!`). A pasta fica no git
   com um `.gitkeep`, então `cargo clippy/test --workspace` funcionam num checkout limpo sem buildar o frontend;
   `pnpm -C app build` (ou `pnpm -C app tauri build`) preenche a pasta com o bundle real.
+- Sidecars (`doppel` e `doppel-launcher` dentro de `Doppel for Claude.app/Contents/MacOS/`): o `tauri.conf.json`
+  **não** declara `externalBin` (o cargo exige os arquivos na compilação e os gates não os têm). Quem declara é
+  `app/src-tauri/tauri.bundle.conf.json`, mesclado automaticamente por `pnpm -C app tauri build` (o script
+  `app/scripts/tauri.mjs` adiciona `--config`). Para gerar o bundle:
+
+      pnpm -C app sidecars                          # cargo build --release + cópia para app/src-tauri/binaries/<nome>-<triple>
+      pnpm -C app tauri build --debug --bundles app
+
+  `pnpm -C app tauri build` sem rodar `sidecars` antes falha com uma mensagem clara. `app/src-tauri/binaries/`
+  fica fora do git (só `.gitkeep` e `README.md`). `pnpm -C app sidecars --debug` / `--target <triple>` existem.
+  `pnpm tauri dev` não usa sidecars: o app procura o launcher ao lado do executável e nos caminhos padrão.
 
 ## Quality gates
 
