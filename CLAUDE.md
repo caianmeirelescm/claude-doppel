@@ -8,7 +8,8 @@ uma por conta. O plano completo, com arquitetura, marcos (M0–M8) e verificaç�
 
 - Converse com o usuário em português do Brasil.
 - O repositório é público: código, comentários, mensagens de commit, README e docs em **inglês**. O README
-  tem uma seção final em português. `docs/PLAN.md` fica em português (é o documento de planejamento).
+  tem uma versão completa em português do Brasil em `README.pt-BR.md`, que deve ser mantida em sincronia com o
+  `README.md` (mesmo PR). `docs/PLAN.md` fica em português (é o documento de planejamento).
 
 ## Git flow
 

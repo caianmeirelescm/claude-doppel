@@ -108,6 +108,7 @@ These protect your own machine. They are not optional.
   fixes Prettier issues; every user-facing string lives in `app/src/lib/strings.ts`.
 - Add tests with the change. A bug fix comes with a test that fails without it.
 - Update [CHANGELOG.md](CHANGELOG.md) under "Unreleased" for anything a user would notice.
+- When you change `README.md`, update `README.pt-BR.md` (the Brazilian Portuguese version) in the same PR.
 
 ## Pull requests
 
