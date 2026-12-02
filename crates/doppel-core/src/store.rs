@@ -1077,6 +1077,7 @@ mod tests {
         let (_dir, store) = temp_store();
         let settings = Settings {
             base_app_path: Some("/apps/Claude.app".into()),
+            resolved_base_app_path: Some("/home/u/Applications/Claude.app".into()),
             signing: SigningChoice::AdHoc,
             max_instances: 3,
             default_update_check: false,
