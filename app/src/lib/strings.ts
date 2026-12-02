@@ -2,6 +2,16 @@
 // Functions are used where a string needs numbers or names.
 
 export const REPO_URL = "https://github.com/caianmeirelescm/claude-doppel";
+
+/** Article the macOS approach is based on. Must stay allowed by the opener scope in capabilities/default.json. */
+export const CREDITS_ARTICLE_URL =
+  "https://dev.to/rflpazini/claude-desktop-com-duas-contas-no-macos-como-rodar-pessoal-e-empresa-lado-a-lado-5aik";
+
+/** One line of the About page credits, with an optional external link after the text. */
+export interface Credit {
+  text: string;
+  link?: { label: string; url: string };
+}
 export const PRODUCT = "Doppel for Claude";
 
 export const strings = {
@@ -360,9 +370,15 @@ export const strings = {
       "Doppel for Claude is an unofficial community tool. It is not affiliated with, endorsed by or sponsored by Anthropic. “Claude” is a trademark of Anthropic.",
     creditsTitle: "Credits",
     credits: [
-      "The macOS approach is based on Rafael Pazini’s article on running Claude Desktop with two accounts.",
-      "vodongha/claude-desktop-clone and Zoltak-Dev/ai-multi-instance for the Windows approach.",
-    ],
+      {
+        text: "The macOS approach is based on Rafael Pazini’s article",
+        link: {
+          label:
+            "Claude Desktop com duas contas no macOS: como rodar pessoal e empresa lado a lado",
+          url: CREDITS_ARTICLE_URL,
+        },
+      },
+    ] as Credit[],
     license: "Released under the MIT license.",
   },
 
