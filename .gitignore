@@ -1,0 +1,27 @@
+# Rust
+/target/
+**/target/
+
+# Node / frontend
+node_modules/
+app/dist/
+app/build/
+app/.svelte-kit/
+
+# Tauri
+app/src-tauri/target/
+app/src-tauri/gen/
+
+# Local env and secrets
+.env
+.env.*
+!.env.example
+*.p12
+*.pem
+*.cer
+
+# Orchestrator worktrees
+.worktrees/
+
+# macOS
+.DS_Store
