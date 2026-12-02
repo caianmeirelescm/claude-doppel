@@ -28,6 +28,12 @@ pub enum NameError {
     /// The name starts with a dot (it would produce a hidden app).
     #[error("the name must not start with '.'")]
     LeadingDot,
+    /// The name ends with a dot, which Windows drops from file names.
+    #[error("the name must not end with '.'")]
+    TrailingDot,
+    /// The name is one Windows reserves for a device.
+    #[error("the name must not be {0:?} (Windows reserves it)")]
+    DeviceName(String),
     /// The name is the name of the official app.
     #[error("the name must not be \"Claude\" (that is the official app)")]
     Reserved,

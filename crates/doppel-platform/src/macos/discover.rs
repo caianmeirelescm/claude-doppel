@@ -72,6 +72,7 @@ pub fn validate_base(path: &Path) -> std::result::Result<BaseApp, String> {
     Ok(BaseApp {
         path: path.to_path_buf(),
         version,
+        package_family: None,
     })
 }
 

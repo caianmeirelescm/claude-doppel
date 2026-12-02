@@ -122,9 +122,10 @@ pub fn restore(
         )));
     }
 
+    let app_path_for = |name: &str| ctx.app_path_for(name);
     let (instance, record) =
         ctx.store
-            .restore_kept(&profile.id.to_string(), Some(&wanted), &ctx.apps_dir)?;
+            .restore_kept(&profile.id.to_string(), Some(&wanted), app_path_for)?;
     let result = finish(ctx, &instance, progress);
     match result {
         Ok((instance, warnings)) => Ok(RestoreOutcome {

@@ -8,7 +8,7 @@ use doppel_cli::{Context, PlatformFactory};
 use doppel_core::{
     BaseApp, BuildOptions, BuildOutcome, BuildStep, Error, Instance, InstanceStrategy,
     LocalSigningAction, LocalSigningOutcome, LocalSigningSetup, LocalSigningStatus, Platform,
-    ProgressFn, Result as CoreResult, SigningIdentity, Store, Version,
+    ProgressFn, QuitMode, Result as CoreResult, SigningIdentity, Store, Version,
 };
 
 use crate::events::{Event, EventSink};
@@ -65,7 +65,7 @@ impl Platform for Fake {
         progress(BuildStep::Done);
         Ok(BuildOutcome {
             app_path,
-            built_from_version: base.version,
+            built_from_version: Some(base.version),
             warnings: vec!["fake warning".to_owned()],
         })
     }
@@ -86,7 +86,7 @@ impl Platform for Fake {
             .running
             .contains(&instance.app_path))
     }
-    fn quit(&self, instance: &Instance) -> CoreResult<()> {
+    fn quit(&self, instance: &Instance, _mode: QuitMode) -> CoreResult<()> {
         self.log
             .lock()
             .unwrap()
@@ -238,6 +238,7 @@ impl Env {
         let base = version.map(|v| BaseApp {
             path: claude.clone(),
             version: Version::parse(v).unwrap(),
+            package_family: None,
         });
         let log = Arc::new(Mutex::new(Log::default()));
         let home = root.join("home");

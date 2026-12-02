@@ -39,8 +39,8 @@ use std::sync::Arc;
 
 use doppel_core::{
     BaseApp, BuildOptions, BuildOutcome, Error, Instance, InstanceLock, InstanceStrategy,
-    LocalSigningOutcome, LocalSigningSetup, LocalSigningStatus, Platform, ProgressFn, Result,
-    SigningIdentity, Version,
+    LocalSigningOutcome, LocalSigningSetup, LocalSigningStatus, Platform, ProgressFn, QuitMode,
+    Result, SigningIdentity, Version,
 };
 
 pub use swap::{MoveToDir, SystemTrash, Trasher};
@@ -293,6 +293,15 @@ impl Platform for MacPlatform {
         Ok(self.discover_base()?.version)
     }
 
+    fn validate_base(&self, path: &Path) -> Result<BaseApp> {
+        discover::validate_base(path).map_err(Error::Platform)
+    }
+
+    fn base_icon(&self, base: &BaseApp) -> Result<PathBuf> {
+        let file_name = bundle::icon_file_name(&bundle::read_info(&base.path)?);
+        Ok(base.path.join("Contents/Resources").join(file_name))
+    }
+
     fn build(
         &self,
         instance: &Instance,
@@ -373,8 +382,11 @@ impl Platform for MacPlatform {
         process::is_app_running(&instance.app_path)
     }
 
-    fn quit(&self, instance: &Instance) -> Result<()> {
-        process::quit_app(&instance.app_path, &instance.bundle_id)
+    fn quit(&self, instance: &Instance, mode: QuitMode) -> Result<()> {
+        match mode {
+            QuitMode::Ask => process::quit_app(&instance.app_path, &instance.bundle_id),
+            QuitMode::Force => Err(Error::Unsupported("forcing an app to quit".to_owned())),
+        }
     }
 
     fn launch(&self, instance: &Instance) -> Result<()> {
@@ -484,7 +496,7 @@ mod tests {
     }
 
     fn registered(dir: &Path, name: &str, app_path: &Path) -> Instance {
-        use doppel_core::{IconSpec, NewInstance, Placement, Store};
+        use doppel_core::{DataLayout, IconSpec, NewInstance, Placement, Store};
         Store::in_dir(dir.join("store"))
             .add(NewInstance {
                 name: name.to_owned(),
@@ -493,7 +505,7 @@ mod tests {
                 claude_config_dir: None,
                 placement: Placement::Derived {
                     app_path: app_path.to_path_buf(),
-                    data_root: dir.join("data"),
+                    data: DataLayout::new(dir.join("data")),
                 },
             })
             .unwrap()
@@ -625,7 +637,7 @@ mod tests {
 
     #[test]
     fn leftovers_are_cleaned_but_apps_and_running_builds_are_not() {
-        use doppel_core::{IconSpec, NewInstance, Placement, Store};
+        use doppel_core::{DataLayout, IconSpec, NewInstance, Placement, Store};
         use std::fs;
 
         let dir = tempfile::tempdir().unwrap();
@@ -641,7 +653,7 @@ mod tests {
                     claude_config_dir: None,
                     placement: Placement::Derived {
                         app_path: apps.join(format!("{name}.app")),
-                        data_root: dir.path().join("data"),
+                        data: DataLayout::new(dir.path().join("data")),
                     },
                 })
                 .unwrap()

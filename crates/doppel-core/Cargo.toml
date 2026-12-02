@@ -17,5 +17,9 @@ thiserror = "2.0.21"
 unicode-normalization = "0.1.26"
 uuid = { version = "1.26.1", features = ["v4", "serde"] }
 
+# Only the file identity API (std has no stable one on Windows). Same version fs4 already pulls in.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
 [dev-dependencies]
 tempfile = "3.27.0"

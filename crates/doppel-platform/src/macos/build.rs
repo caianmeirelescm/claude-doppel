@@ -267,7 +267,7 @@ pub(super) fn build(
     progress(BuildStep::Done);
     Ok(BuildOutcome {
         app_path: target,
-        built_from_version,
+        built_from_version: Some(built_from_version),
         warnings,
     })
 }
@@ -350,7 +350,7 @@ mod tests {
     }
 
     fn registered(dir: &Path, name: &str, app_path: &Path) -> Instance {
-        use doppel_core::{IconSpec, NewInstance, Placement, Store};
+        use doppel_core::{DataLayout, IconSpec, NewInstance, Placement, Store};
         Store::in_dir(dir.join("store"))
             .add(NewInstance {
                 name: name.to_owned(),
@@ -359,7 +359,7 @@ mod tests {
                 claude_config_dir: None,
                 placement: Placement::Derived {
                     app_path: app_path.to_path_buf(),
-                    data_root: dir.join("data"),
+                    data: DataLayout::new(dir.join("data")),
                 },
             })
             .unwrap()

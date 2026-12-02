@@ -300,6 +300,11 @@ pub struct Settings {
     /// look for updates without searching; it is bookkeeping, not a user setting, and never overrides
     /// [`Settings::base_app_path`].
     pub resolved_base_app_path: Option<PathBuf>,
+    /// Package family of the official app used by the last successful build, when it is a packaged app (MSIX on
+    /// Windows). Its install folder changes with every update, so this is what is remembered instead of
+    /// [`Settings::resolved_base_app_path`]. Bookkeeping too, not a user setting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_package_family: Option<String>,
     /// Identity used to sign instances.
     pub signing: SigningChoice,
     /// Maximum number of instances, `1..=`[`MAX_INSTANCES_CEILING`].
@@ -313,6 +318,7 @@ impl Default for Settings {
         Self {
             base_app_path: None,
             resolved_base_app_path: None,
+            base_package_family: None,
             signing: SigningChoice::default(),
             max_instances: DEFAULT_MAX_INSTANCES,
             default_update_check: true,
@@ -462,16 +468,52 @@ impl KeptProfile {
     }
 }
 
+/// How the data directories of new instances are named: `<root>/<prefix><slug>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataLayout {
+    /// Folder that holds them (`~/Library/Application Support` on macOS).
+    pub root: PathBuf,
+    /// What their names start with.
+    pub prefix: String,
+}
+
+impl DataLayout {
+    /// The prefix used unless a backend needs another one.
+    pub const DEFAULT_PREFIX: &'static str = "Claude-";
+
+    /// The default layout in `root`: `<root>/Claude-<slug>`.
+    #[must_use]
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self {
+            root: root.into(),
+            prefix: Self::DEFAULT_PREFIX.to_owned(),
+        }
+    }
+
+    /// The same layout with another prefix.
+    #[must_use]
+    pub fn with_prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.prefix = prefix.into();
+        self
+    }
+
+    /// The data directory of the instance with this slug.
+    #[must_use]
+    pub fn data_dir(&self, slug: &str) -> PathBuf {
+        self.root.join(format!("{}{slug}", self.prefix))
+    }
+}
+
 /// Where a new instance lives on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Placement {
     /// A brand-new instance: the bundle id and data dir are derived from the generated slug
-    /// (`com.anthropic.claudefordesktop.doppel.<slug>` and `<data_root>/Claude-<slug>`).
+    /// (`com.anthropic.claudefordesktop.doppel.<slug>` and [`DataLayout::data_dir`]).
     Derived {
-        /// Where the `.app` will be created (its file name follows the instance name).
+        /// Where the app will be created (its file name follows the instance name).
         app_path: PathBuf,
-        /// Per-user application data folder (`~/Library/Application Support` on macOS).
-        data_root: PathBuf,
+        /// Where the data directory goes.
+        data: DataLayout,
     },
     /// An existing hand-made instance adopted as it is: it keeps its own slug, bundle id and data
     /// dir (for example `personal` / `com.anthropic.claudefordesktop.personal` / `Claude-Personal`).
@@ -634,6 +676,31 @@ mod tests {
             ..Settings::default()
         };
         assert!(blank.validate().is_err());
+    }
+
+    #[test]
+    fn data_layout_joins_the_prefix_and_the_slug() {
+        let root = std::env::temp_dir();
+        assert_eq!(
+            DataLayout::new(&root).data_dir("work"),
+            root.join("Claude-work")
+        );
+        assert_eq!(
+            DataLayout::new(&root).with_prefix("Doppel-").data_dir("3p"),
+            root.join("Doppel-3p")
+        );
+    }
+
+    #[test]
+    fn the_package_family_is_only_written_when_known() {
+        let json = serde_json::to_string(&Settings::default()).unwrap();
+        assert!(!json.contains("base_package_family"), "{json}");
+        let settings = Settings {
+            base_package_family: Some("Claude_x".into()),
+            ..Settings::default()
+        };
+        let json = serde_json::to_string(&settings).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), settings);
     }
 
     #[test]

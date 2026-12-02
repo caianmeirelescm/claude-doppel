@@ -8,8 +8,8 @@
 //! * [`store`]: the JSON store (`instances.json`) with schema migration, atomic writes and locking.
 //! * [`platform`]: the [`Platform`] trait, [`InstanceStrategy`] and the build progress steps.
 //!
-//! This crate contains no operating-system specific code and must stay buildable on macOS, Windows
-//! and Linux.
+//! Apart from reading file identities ([`paths`]) and the file name rules of the running system ([`slug`]), this
+//! crate contains no operating-system specific code. It must stay buildable on macOS, Windows and Linux.
 
 pub mod error;
 pub mod model;
@@ -21,13 +21,13 @@ pub mod version;
 
 pub use error::{Error, NameError, Result};
 pub use model::{
-    ColorPair, DEFAULT_MAX_INSTANCES, IconKind, IconSpec, Instance, KeptProfile,
+    ColorPair, DEFAULT_MAX_INSTANCES, DataLayout, IconKind, IconSpec, Instance, KeptProfile,
     MAX_INSTANCES_CEILING, NewInstance, Placement, Rgb, Settings, SigningChoice, palette,
 };
 pub use platform::{
-    BaseApp, BuildOptions, BuildOutcome, BuildStep, InstanceLock, InstanceStrategy,
-    LocalSigningAction, LocalSigningOutcome, LocalSigningSetup, LocalSigningStatus, NoLock,
-    Platform, ProgressFn, SigningIdentity,
+    BaseApp, BuildOptions, BuildOutcome, BuildStep, DataLocations, InstanceHealth, InstanceLock,
+    InstanceStrategy, LocalSigningAction, LocalSigningOutcome, LocalSigningSetup,
+    LocalSigningStatus, LoginMode, NoLock, Platform, ProgressFn, QuitMode, SigningIdentity,
 };
 pub use slug::{
     BUNDLE_ID_PREFIX, MAX_NAME_CHARS, OFFICIAL_APP_NAME, bundle_id_for, data_dir_for,

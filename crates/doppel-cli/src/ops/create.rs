@@ -71,7 +71,7 @@ pub fn create(
         claude_config_dir,
         placement: Placement::Derived {
             app_path: target,
-            data_root: ctx.data_root.clone(),
+            data: ctx.data_layout(),
         },
     })?;
 

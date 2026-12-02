@@ -27,6 +27,30 @@ describe("name and badge rules", () => {
   });
 });
 
+describe("name rules of Windows", () => {
+  const forbidden = ['a"b', "a?b", "a*b", "a|b", "a<b", "a>b"];
+  it.each(forbidden)("refuse %s", (name) => {
+    expect(nameError(name, true)).toMatch(/cannot contain/);
+    expect(nameError(name, false)).toBeNull();
+  });
+
+  it.each(["Work.", "Work. "])("refuse the final dot of %j", (name) => {
+    expect(nameError(name, true)).toMatch(/end with a dot/);
+    expect(nameError(name, false)).toBeNull();
+  });
+
+  const devices = ["CON", "nul", "Com1", "lpt³", "CONIN$", "nul.txt", "Con .x"];
+  it.each(devices)("refuse the device name %s", (name) => {
+    expect(nameError(name, true)).toMatch(/reserves/);
+    expect(nameError(name, false)).toBeNull();
+  });
+
+  const fine = ["Console", "COM", "COM0", "COM10", "My CON", "Work 2.0"];
+  it.each(fine)("accept %s", (name) => {
+    expect(nameError(name, true)).toBeNull();
+  });
+});
+
 describe("create form", () => {
   it("validates the name inline", async () => {
     const { user } = renderApp();

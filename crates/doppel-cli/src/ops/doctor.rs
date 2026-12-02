@@ -16,6 +16,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use doppel_core::paths::same_app;
 use doppel_core::{Instance, LocalSigningStatus, SigningChoice, Version};
 use serde::Serialize;
 
@@ -24,7 +25,6 @@ use crate::context::Context;
 use crate::error::{CliError, Result};
 use crate::inspect::{self, MAIN_BINARY, OFFICIAL_BUNDLE_ID, REAL_BINARY};
 
-use super::edit::same_app;
 
 /// The launcher is a small program; anything bigger is not it (and is never executed).
 const MAX_LAUNCHER_BYTES: u64 = 16 * 1024 * 1024;

@@ -29,9 +29,7 @@ use uuid::Uuid;
 use crate::error::{Error, Result};
 use crate::model::{Instance, KeptProfile, NewInstance, Placement, Settings};
 use crate::paths;
-use crate::slug::{
-    bundle_id_for, data_dir_for, slugify, unique_slug, validate_name, validate_slug,
-};
+use crate::slug::{bundle_id_for, slugify, unique_slug, validate_name, validate_slug};
 use crate::version::Version;
 
 /// Schema version written by this build.
@@ -319,11 +317,11 @@ impl Store {
             let (slug, bundle_id, app_path, data_dir) = match new.placement {
                 Placement::Derived {
                     app_path,
-                    data_root,
+                    data: layout,
                 } => {
                     let slug = unique_slug(&slugify(&name), |candidate| {
                         let bundle_id = bundle_id_for(candidate);
-                        let data_dir = data_dir_for(&data_root, candidate);
+                        let data_dir = layout.data_dir(candidate);
                         data.instances.iter().any(|i| {
                             i.slug == candidate
                                 || i.bundle_id.eq_ignore_ascii_case(&bundle_id)
@@ -333,7 +331,7 @@ impl Store {
                         }) || exists_on_disk_ignoring_case(&data_dir)
                     });
                     let bundle_id = bundle_id_for(&slug);
-                    let data_dir = data_dir_for(&data_root, &slug);
+                    let data_dir = layout.data_dir(&slug);
                     (slug, bundle_id, app_path, data_dir)
                 }
                 Placement::Adopted {
@@ -466,7 +464,7 @@ impl Store {
     /// record that was removed (so a failed build can put it back with [`Store::abort_restore`]).
     ///
     /// The instance keeps the slug, bundle id, data directory, icon and options of the profile and its id; its
-    /// app goes to `<apps_dir>/<name>.app` and is not built yet. `name` replaces the recorded name (for example
+    /// app goes to `app_path_for(<name>)` and is not built yet. `name` replaces the recorded name (for example
     /// when another instance took it meanwhile). The same rules as [`Store::add`] apply: the maximum number of
     /// instances, a valid and unique name, and no other instance using the slug, bundle id or data directory.
     /// When any rule fails nothing is saved and the record stays.
@@ -474,7 +472,7 @@ impl Store {
         &self,
         key: &str,
         name: Option<&str>,
-        apps_dir: &Path,
+        app_path_for: impl FnOnce(&str) -> PathBuf,
     ) -> Result<(Instance, KeptProfile)> {
         self.modify(|data| {
             let position = find_kept_position(&data.kept_profiles, key)?;
@@ -508,7 +506,7 @@ impl Store {
             let instance = Instance {
                 id,
                 slug: profile.slug.clone(),
-                app_path: apps_dir.join(format!("{name}.app")),
+                app_path: app_path_for(&name),
                 name,
                 bundle_id: profile.bundle_id.clone(),
                 data_dir: profile.data_dir.clone(),
@@ -765,7 +763,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 mod tests {
     use super::*;
     use crate::error::NameError;
-    use crate::model::{IconSpec, SigningChoice, palette};
+    use crate::model::{DataLayout, IconSpec, SigningChoice, palette};
     use tempfile::TempDir;
 
     fn temp_store() -> (TempDir, Store) {
@@ -786,7 +784,7 @@ mod tests {
             claude_config_dir: None,
             placement: Placement::Derived {
                 app_path: PathBuf::from("/apps").join(format!("{name}.app")),
-                data_root: PathBuf::from("/support"),
+                data: DataLayout::new("/support"),
             },
         }
     }
@@ -807,6 +805,10 @@ mod tests {
 
     fn apps() -> PathBuf {
         PathBuf::from("/apps")
+    }
+
+    fn in_apps(name: &str) -> PathBuf {
+        apps().join(format!("{name}.app"))
     }
 
     #[test]
@@ -859,7 +861,7 @@ mod tests {
         let work = store.add(request).unwrap();
         store.remove_keeping_profile(work.id).unwrap();
 
-        let (restored, profile) = store.restore_kept("work", None, &apps()).unwrap();
+        let (restored, profile) = store.restore_kept("work", None, in_apps).unwrap();
         assert_eq!(profile.slug, "work");
         assert_eq!(restored.id, work.id);
         assert_eq!(restored.slug, work.slug);
@@ -883,25 +885,25 @@ mod tests {
         store.add(new_instance("Work")).unwrap(); // takes the name (slug work-2)
 
         assert!(matches!(
-            store.restore_kept("work", None, &apps()),
+            store.restore_kept("work", None, in_apps),
             Err(Error::DuplicateName(_))
         ));
         assert!(matches!(
-            store.restore_kept("work", Some("work"), &apps()),
+            store.restore_kept("work", Some("work"), in_apps),
             Err(Error::DuplicateName(_))
         ));
         assert!(matches!(
-            store.restore_kept("work", Some("Claude"), &apps()),
+            store.restore_kept("work", Some("Claude"), in_apps),
             Err(Error::InvalidName(NameError::Reserved))
         ));
         assert!(matches!(
-            store.restore_kept("work", Some("  "), &apps()),
+            store.restore_kept("work", Some("  "), in_apps),
             Err(Error::InvalidName(NameError::Empty))
         ));
         assert_eq!(store.kept_profiles().unwrap().len(), 1, "nothing was lost");
 
         let (restored, _) = store
-            .restore_kept("work", Some("Work old"), &apps())
+            .restore_kept("work", Some("Work old"), in_apps)
             .unwrap();
         assert_eq!(restored.name, "Work old");
         assert_eq!(
@@ -919,7 +921,7 @@ mod tests {
         store.remove_keeping_profile(work.id).unwrap();
         store.add(new_instance("Other")).unwrap();
         assert!(matches!(
-            store.restore_kept("work", None, &apps()),
+            store.restore_kept("work", None, in_apps),
             Err(Error::MaxInstancesReached { max: 1 })
         ));
         assert_eq!(store.kept_profiles().unwrap().len(), 1);
@@ -940,21 +942,21 @@ mod tests {
         };
         let other = take("work", "com.example.other", "/d/other");
         assert!(matches!(
-            store.restore_kept("work", None, &apps()),
+            store.restore_kept("work", None, in_apps),
             Err(Error::DuplicateSlug(_))
         ));
         store.remove(other.id).unwrap();
 
         let other = take("other", "COM.example.WORK", "/d/other");
         assert!(matches!(
-            store.restore_kept("work", None, &apps()),
+            store.restore_kept("work", None, in_apps),
             Err(Error::DuplicateBundleId(_))
         ));
         store.remove(other.id).unwrap();
 
         take("other", "com.example.other", "/D/Work");
         assert!(matches!(
-            store.restore_kept("work", None, &apps()),
+            store.restore_kept("work", None, in_apps),
             Err(Error::DuplicateDataDir(_))
         ));
         assert_eq!(store.kept_profiles().unwrap().len(), 1);
@@ -965,7 +967,7 @@ mod tests {
         let (_dir, store) = temp_store();
         let work = store.add(new_instance("Work")).unwrap();
         store.remove_keeping_profile(work.id).unwrap();
-        let (restored, profile) = store.restore_kept("work", None, &apps()).unwrap();
+        let (restored, profile) = store.restore_kept("work", None, in_apps).unwrap();
         store.abort_restore(restored.id, profile.clone()).unwrap();
         assert!(store.list().unwrap().is_empty());
         assert_eq!(store.kept_profiles().unwrap(), vec![profile]);
@@ -998,7 +1000,7 @@ mod tests {
         let (_dir, store) = temp_store();
         let work = store.add(new_instance("Work")).unwrap();
         store.remove_keeping_profile(work.id).unwrap();
-        store.restore_kept("work", None, &apps()).unwrap();
+        store.restore_kept("work", None, in_apps).unwrap();
         store.remove_keeping_profile(work.id).unwrap();
         assert_eq!(store.kept_profiles().unwrap().len(), 1);
     }
@@ -1304,7 +1306,7 @@ mod tests {
         let (_dir, store) = temp_store();
         let a = store.add(new_instance("Café")).unwrap();
         let b = store.add(new_instance("Cafe!")).unwrap();
-        let c = store.add(new_instance("café?")).unwrap();
+        let c = store.add(new_instance("café&")).unwrap();
         assert_eq!(a.slug, "cafe");
         assert_eq!(b.slug, "cafe-2");
         assert_eq!(c.slug, "cafe-3");
@@ -1316,7 +1318,7 @@ mod tests {
         NewInstance {
             placement: Placement::Derived {
                 app_path: PathBuf::from("/apps").join(format!("{name}.app")),
-                data_root: data_root.to_path_buf(),
+                data: DataLayout::new(data_root),
             },
             ..new_instance(name)
         }
@@ -1337,6 +1339,37 @@ mod tests {
         fs::create_dir(&made.data_dir).unwrap();
         let next = store.add(derived_in("PERSONAL!", root.path())).unwrap();
         assert_eq!(next.slug, "personal-3");
+    }
+
+    #[test]
+    fn a_derived_data_dir_follows_the_layout() {
+        let (_dir, store) = temp_store();
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir(root.path().join("Claude-work")).unwrap();
+        fs::create_dir(root.path().join("Doppel-other")).unwrap();
+        let add = |name: &str| {
+            let mut request = derived_in(name, root.path());
+            request.placement = Placement::Derived {
+                app_path: in_apps(name),
+                data: DataLayout::new(root.path()).with_prefix("Doppel-"),
+            };
+            store.add(request).unwrap()
+        };
+        // Only a folder of the same layout takes the slug.
+        assert_eq!(add("Work").data_dir, root.path().join("Doppel-work"));
+        assert_eq!(add("Other").data_dir, root.path().join("Doppel-other-2"));
+    }
+
+    #[test]
+    fn restore_asks_the_caller_where_the_app_goes() {
+        let (_dir, store) = temp_store();
+        let work = store.add(new_instance("Work")).unwrap();
+        store.remove_keeping_profile(work.id).unwrap();
+        let in_menu = |name: &str| apps().join(format!("{name}.lnk"));
+        let (restored, _) = store
+            .restore_kept("work", Some("  Desk "), in_menu)
+            .unwrap();
+        assert_eq!(restored.app_path, apps().join("Desk.lnk"));
     }
 
     #[test]
@@ -1573,7 +1606,7 @@ mod tests {
         for lookup in [
             store.find_kept("same").map(|_| ()),
             store.forget_kept("same").map(|_| ()),
-            store.restore_kept("same", None, &apps()).map(|_| ()),
+            store.restore_kept("same", None, in_apps).map(|_| ()),
         ] {
             let message = lookup.unwrap_err().to_string();
             assert!(message.contains("more than one"), "{message}");
@@ -1586,14 +1619,14 @@ mod tests {
         // The id is exact.
         assert_eq!(store.find_kept(&two.id.to_string()).unwrap().name, "Two");
         let (restored, _) = store
-            .restore_kept(&one.id.to_string(), None, &apps())
+            .restore_kept(&one.id.to_string(), None, in_apps)
             .unwrap();
         assert_eq!(restored.id, one.id);
         assert_eq!(restored.data_dir, PathBuf::from("/d/one"));
         // The other record is still there and now simply conflicts with the registered slug.
         assert_eq!(store.kept_profiles().unwrap().len(), 1);
         assert!(matches!(
-            store.restore_kept(&two.id.to_string(), None, &apps()),
+            store.restore_kept(&two.id.to_string(), None, in_apps),
             Err(Error::DuplicateSlug(_))
         ));
         assert_eq!(store.forget_kept(&two.id.to_string()).unwrap().name, "Two");
@@ -1667,7 +1700,7 @@ mod tests {
         // Another instance took the parent folder meanwhile (only an older store can hold that; see above).
         raw_instance(&store, "Parent", "parent", "com.example.parent", "/d/p");
         let err = store
-            .restore_kept(&child.id.to_string(), None, &apps())
+            .restore_kept(&child.id.to_string(), None, in_apps)
             .unwrap_err();
         assert!(matches!(err, Error::OverlappingDataDir { .. }), "{err}");
         assert_eq!(store.kept_profiles().unwrap().len(), 1, "the record stays");
@@ -1796,6 +1829,7 @@ mod tests {
         let settings = Settings {
             base_app_path: Some("/apps/Claude.app".into()),
             resolved_base_app_path: Some("/home/u/Applications/Claude.app".into()),
+            base_package_family: Some("Claude_x".into()),
             signing: SigningChoice::AdHoc,
             max_instances: 3,
             default_update_check: false,

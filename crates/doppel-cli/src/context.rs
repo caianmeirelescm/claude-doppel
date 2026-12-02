@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use doppel_core::{BaseApp, Instance, Platform, Settings, Store};
+use doppel_core::{BaseApp, DataLayout, Instance, Platform, QuitMode, Settings, Store};
 
 use crate::backend;
 use crate::error::{CliError, Result};
@@ -222,10 +222,16 @@ impl Context {
         }
     }
 
-    /// Where the app of an instance with this name is built: `<apps_dir>/<name>.app`.
+    /// Where the app of an instance with this name is built, in [`Context::apps_dir`].
     #[must_use]
     pub fn app_path_for(&self, name: &str) -> PathBuf {
-        self.apps_dir.join(format!("{name}.app"))
+        self.platform.app_path_for(&self.apps_dir, name)
+    }
+
+    /// Where the data directories of new instances go.
+    #[must_use]
+    pub fn data_layout(&self) -> DataLayout {
+        self.platform.data_layout(&self.data_root)
     }
 
     /// The folder that holds the store file (and the copies of custom icons).
@@ -284,7 +290,7 @@ impl Context {
             println!("dry-run: quit {}", instance.app_path.display());
             return Ok(());
         }
-        Ok(self.platform.quit(instance)?)
+        Ok(self.platform.quit(instance, QuitMode::Ask)?)
     }
 
     /// Posts a desktop notification (or only prints it, in dry-run mode). Failures are ignored: a

@@ -16,7 +16,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use doppel_core::{
-    BuildOptions, BuildStep, Error, IconSpec, LocalSigningAction, LocalSigningSetup,
+    BuildOptions, BuildStep, DataLayout, Error, IconSpec, LocalSigningAction, LocalSigningSetup,
     LocalSigningStatus, NewInstance, Placement, Platform, SigningChoice, Store,
 };
 use doppel_platform::macos::local_cert::{self, LocalCertOptions};
@@ -295,7 +295,7 @@ fn an_instance_signed_with_the_local_identity_satisfies_its_designated_requireme
             claude_config_dir: None,
             placement: Placement::Derived {
                 app_path: platform.app_path_for("Doppel Test"),
-                data_root: data_root.clone(),
+                data: DataLayout::new(&data_root),
             },
         })
         .unwrap();
