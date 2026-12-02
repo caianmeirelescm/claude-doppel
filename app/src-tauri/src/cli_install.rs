@@ -421,6 +421,8 @@ pub fn remove_current() -> ApiResult<CliInstallStatus> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Only the Unix tests below compare error codes.
+    #[cfg(unix)]
     use crate::error::ErrorCode;
 
     /// A fake app: `<tmp>/Doppel for Claude.app/Contents/MacOS/doppel`.
