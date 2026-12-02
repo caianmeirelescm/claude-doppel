@@ -2,6 +2,12 @@
 
 **Doppelgänger your Claude.**
 
+<div align="center">
+
+**English** | [Português (Brasil)](README.pt-BR.md)
+
+</div>
+
 Run several isolated copies of the **Claude Desktop** app side by side on macOS, one per account (for example
 *Work* and *Personal*), each with its own login, history, settings, name and icon.
 
@@ -343,46 +349,6 @@ that must pass and the safety rules for tests. Report security problems privatel
 
 ## Credits
 
-- The macOS approach is based on Rafael Pazini's dev.to article on running Claude Desktop with two accounts on
-  macOS.
-- [vodongha/claude-desktop-clone](https://github.com/vodongha/claude-desktop-clone) and
-  [Zoltak-Dev/ai-multi-instance](https://github.com/Zoltak-Dev/ai-multi-instance) for the Windows approach.
+- The macOS approach is based on Rafael Pazini's article
+  [Claude Desktop com duas contas no macOS: como rodar pessoal e empresa lado a lado](https://dev.to/rflpazini/claude-desktop-com-duas-contas-no-macos-como-rodar-pessoal-e-empresa-lado-a-lado-5aik).
 - Built with [Tauri](https://tauri.app), [Svelte](https://svelte.dev) and Rust.
-
----
-
-## Português
-
-**Doppel for Claude** cria várias cópias isoladas do **Claude Desktop** no macOS, uma por conta (por exemplo
-*Trabalho* e *Pessoal*), cada uma com login, histórico, configurações, nome e ícone próprios, para usá-las lado a
-lado.
-
-**Aviso:** ferramenta não oficial, sem vínculo com a Anthropic nem endosso dela. "Claude" é marca da Anthropic. O
-Doppel não redistribui o Claude: só copia e relança o app que já está instalado na sua máquina (baixado em
-[claude.ai/download](https://claude.ai/download)).
-
-**Requisitos:** macOS 13 ou superior (Apple Silicon ou Intel) e o Claude Desktop oficial instalado. Não precisa de
-conta de desenvolvedor da Apple.
-
-**Início rápido:**
-
-1. Baixe o `.dmg` na página de [Releases](https://github.com/caianmeirelescm/claude-doppel/releases) e arraste o
-   app para Aplicativos. O app ainda não é notarizado: na primeira vez, clique com o botão direito e escolha
-   **Abrir** (ou **Ajustes do Sistema > Privacidade e Segurança > Abrir Mesmo Assim**). Não desative o Gatekeeper
-   do Mac inteiro. Ou compile do código-fonte, como na seção *Build from source* acima.
-2. Abra o app e clique em **Set up signing** (configurar assinatura). O Doppel cria um certificado local
-   autoassinado, "Doppel Local Signing", no seu chaveiro de login; o macOS pede a senha uma vez. Isso faz as
-   permissões de privacidade (Gravação de Tela, Acessibilidade etc.) continuarem concedidas depois de cada
-   reconstrução.
-3. Clique em **New instance**, dê um nome e escolha um ícone. Depois use **Sign in** para entrar na conta: o
-   Doppel fecha os outros apps Claude primeiro, porque o retorno do login (`claude://`) vai para um app só.
-4. Pelo terminal: em **Settings > Terminal command**, instale o comando `doppel` (cria o link
-   `~/.local/bin/doppel`) e rode `doppel --help`.
-
-**Limitações:** as instâncias não conseguem vincular o computador a uma sessão do Claude, então **não dá para
-anexar pastas locais** ao Cowork nelas (a chave de hardware que identifica o Mac fica num grupo do Keychain restrito
-ao time da Anthropic); o resto funciona, e o Cowork baixa a própria imagem de VM (cerca de 1,4 GB) por instância; os logs ficam em `~/Library/Logs/Claude`, compartilhados; as cópias não se
-atualizam sozinhas (reconstrua depois que o Claude atualizar).
-
-Detalhes técnicos em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); o plano do projeto (em português) está em
-[docs/PLAN.md](docs/PLAN.md). Licença MIT.

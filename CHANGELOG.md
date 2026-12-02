@@ -9,6 +9,7 @@ First public version (0.1.0), macOS only.
 
 ### Added
 
+- README in Brazilian Portuguese (`README.pt-BR.md`), with a language switcher at the top of both READMEs.
 - Interface redesigned in the Liquid Glass style of macOS 27: edge-to-edge sidebar over the real window material,
   toolbar with one prominent action, card grid, centered glass sheets, light and dark, with Reduce Transparency,
   Increase Contrast and Reduce Motion support (see [docs/DESIGN.md](docs/DESIGN.md)).
