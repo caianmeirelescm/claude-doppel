@@ -12,6 +12,7 @@ use doppel_core::{Error, Result};
 
 pub(crate) const CODESIGN: &str = "/usr/bin/codesign";
 pub(crate) const SECURITY: &str = "/usr/bin/security";
+pub(crate) const OPENSSL: &str = "/usr/bin/openssl";
 pub(crate) const MDFIND: &str = "/usr/bin/mdfind";
 pub(crate) const XATTR: &str = "/usr/bin/xattr";
 pub(crate) const CP: &str = "/bin/cp";
@@ -54,13 +55,43 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
+    run_with_input(program, args, None, timeout)
+}
+
+/// Like [`run`], feeding `input` to the standard input of the tool (which is closed afterwards).
+pub(crate) fn run_with_input<I, S>(
+    program: &str,
+    args: I,
+    input: Option<&[u8]>,
+    timeout: Duration,
+) -> Result<Captured>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
     let mut child = Command::new(program)
         .args(args)
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| Error::Platform(format!("cannot start {program}: {e}")))?;
+
+    // Feed the input from its own thread too, so a tool that answers before it has read everything cannot block us.
+    let feeder = match (input, child.stdin.take()) {
+        (Some(bytes), Some(mut stdin)) => {
+            let bytes = bytes.to_vec();
+            Some(thread::spawn(move || {
+                use std::io::Write;
+                let _ = stdin.write_all(&bytes);
+            }))
+        }
+        _ => None,
+    };
 
     // Drain both pipes on their own threads so a chatty tool never blocks on a full pipe.
     let stdout = child.stdout.take().map(drain);
@@ -82,6 +113,9 @@ where
             Err(e) => return Err(Error::Platform(format!("waiting for {program}: {e}"))),
         }
     };
+    if let Some(feeder) = feeder {
+        let _ = feeder.join();
+    }
     Ok(Captured {
         status,
         stdout: stdout.map(join_bytes).unwrap_or_default(),
@@ -140,6 +174,12 @@ mod tests {
         let out = run("/bin/echo", ["hello"], SHORT).unwrap();
         assert!(out.status.success());
         assert_eq!(out.stdout_text().trim(), "hello");
+    }
+
+    #[test]
+    fn input_reaches_the_tool() {
+        let out = run_with_input("/bin/cat", ["-"], Some(b"abc"), SHORT).unwrap();
+        assert_eq!(out.stdout_text(), "abc");
     }
 
     #[test]

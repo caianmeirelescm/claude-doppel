@@ -4,6 +4,8 @@
 use crate::ops::doctor::{Check, CheckStatus, DoctorReport};
 use crate::ops::list::ListReport;
 use crate::ops::settings::SettingsView;
+use crate::ops::signing::SigningView;
+use doppel_core::LocalSigningStatus;
 
 /// Lays out `rows` under `headers` with every column as wide as its widest cell (counted in characters).
 #[must_use]
@@ -272,4 +274,64 @@ mod tests {
             "base-app-path         auto\nsigning               doppel-local\nmax-instances         10\ndefault-update-check  on"
         );
     }
+}
+
+/// The one-line description of the state of the local certificate.
+#[must_use]
+pub fn local_signing_line(status: &LocalSigningStatus) -> String {
+    match status {
+        LocalSigningStatus::Missing => "not set up".to_owned(),
+        LocalSigningStatus::Present { sha1, expires } => format!(
+            "ready ({sha1}{})",
+            expires
+                .as_ref()
+                .map_or_else(String::new, |date| format!(", valid until {date}"))
+        ),
+        LocalSigningStatus::Untrusted { sha1 } => {
+            format!("needs trust ({sha1}): run `doppel signing setup`")
+        }
+        LocalSigningStatus::Expiring {
+            sha1,
+            expires,
+            days_left,
+        } => {
+            let when = expires.as_deref().unwrap_or("soon");
+            if *days_left > 0 {
+                format!("expires on {when} ({sha1})")
+            } else {
+                format!("expired on {when} ({sha1})")
+            }
+        }
+    }
+}
+
+/// The lines `doppel signing status` prints.
+#[must_use]
+pub fn signing(view: &SigningView) -> String {
+    let mut lines = vec![
+        format!("{:<22}{}", "signing setting", view.setting),
+        format!(
+            "{:<22}{}",
+            "Doppel Local Signing",
+            local_signing_line(&view.local)
+        ),
+        format!(
+            "{:<22}{}",
+            "ready to sign",
+            if view.ready { "yes" } else { "no" }
+        ),
+    ];
+    if view.identities.is_empty() {
+        lines.push(format!("{:<22}none found", "other identities"));
+    } else {
+        for (i, identity) in view.identities.iter().enumerate() {
+            let label = if i == 0 { "other identities" } else { "" };
+            lines.push(format!("{label:<22}{} ({})", identity.name, identity.sha1));
+        }
+    }
+    if let Some(note) = &view.note {
+        lines.push(String::new());
+        lines.push(format!("note: {note}"));
+    }
+    lines.join("\n")
 }

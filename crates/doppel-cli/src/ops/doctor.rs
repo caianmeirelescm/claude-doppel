@@ -16,7 +16,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use doppel_core::{Instance, SigningChoice, Version};
+use doppel_core::{Instance, LocalSigningStatus, SigningChoice, Version};
 use serde::Serialize;
 
 use crate::backend::{self, DOPPEL_LOCAL_IDENTITY, RequirementCheck};
@@ -419,7 +419,7 @@ fn signing_check(ctx: &Context) -> Check {
             "global",
             name,
             CheckStatus::Warn,
-            "ad-hoc signing: macOS will not keep the privacy permissions of instances between launches. Prefer `doppel settings set signing doppel-local`.",
+            "ad-hoc signing: macOS will not keep the privacy permissions of instances between launches. Run `doppel signing setup` and then `doppel signing use doppel-local` instead.",
         );
     }
     let identities = match ctx.platform().signing_identities() {
@@ -427,25 +427,55 @@ fn signing_check(ctx: &Context) -> Check {
         Err(e) => return check("global", name, CheckStatus::Fail, e.to_string()),
     };
     match &settings.signing {
-        SigningChoice::DoppelLocal => {
-            if identities.iter().any(|i| i.name == DOPPEL_LOCAL_IDENTITY) {
-                check(
-                    "global",
-                    name,
-                    CheckStatus::Pass,
-                    format!("{DOPPEL_LOCAL_IDENTITY} is available"),
-                )
-            } else {
-                check(
-                    "global",
-                    name,
-                    CheckStatus::Fail,
-                    format!(
-                        "{DOPPEL_LOCAL_IDENTITY} does not exist yet. The Doppel app creates it in its first-run setup; until then instances cannot be built with this setting (or pick another identity with `doppel settings set signing identity:<name-or-sha1>`)."
-                    ),
-                )
-            }
-        }
+        SigningChoice::DoppelLocal => match ctx.platform().local_signing_status() {
+            Ok(LocalSigningStatus::Present { expires, .. }) => check(
+                "global",
+                name,
+                CheckStatus::Pass,
+                format!(
+                    "{DOPPEL_LOCAL_IDENTITY} is available{}",
+                    expires
+                        .map(|date| format!(" (valid until {date})"))
+                        .unwrap_or_default()
+                ),
+            ),
+            Ok(LocalSigningStatus::Expiring {
+                expires, days_left, ..
+            }) if days_left > 0 => check(
+                "global",
+                name,
+                CheckStatus::Warn,
+                format!(
+                    "{DOPPEL_LOCAL_IDENTITY} expires on {}. Run `doppel signing setup --renew` before then; privacy permissions will have to be granted again.",
+                    expires.as_deref().unwrap_or("soon")
+                ),
+            ),
+            Ok(LocalSigningStatus::Expiring { .. }) => check(
+                "global",
+                name,
+                CheckStatus::Fail,
+                format!(
+                    "{DOPPEL_LOCAL_IDENTITY} has expired. Run `doppel signing setup --renew` to create a new one; privacy permissions will have to be granted again."
+                ),
+            ),
+            Ok(LocalSigningStatus::Untrusted { .. }) => check(
+                "global",
+                name,
+                CheckStatus::Fail,
+                format!(
+                    "{DOPPEL_LOCAL_IDENTITY} exists but macOS does not trust it for code signing. Run `doppel signing setup` to fix it."
+                ),
+            ),
+            Ok(LocalSigningStatus::Missing) => check(
+                "global",
+                name,
+                CheckStatus::Fail,
+                format!(
+                    "{DOPPEL_LOCAL_IDENTITY} does not exist yet. Run `doppel signing setup` (or press \"Set up signing\" in the app); until then instances cannot be built with this setting. You can also pick another identity with `doppel signing use identity:<name-or-sha1>`."
+                ),
+            ),
+            Err(e) => check("global", name, CheckStatus::Fail, e.to_string()),
+        },
         SigningChoice::Identity(wanted) => {
             match identities
                 .iter()
@@ -859,5 +889,60 @@ mod tests {
         assert_eq!(base.status, CheckStatus::Fail);
         assert!(base.detail.contains("https://claude.ai/download"));
         assert!(!report.ok());
+    }
+
+    fn signing_detail(status: Option<LocalSigningStatus>) -> Check {
+        let env = super::super::testing::Env::new();
+        env.log.lock().unwrap().local_signing = status;
+        signing_check(&env.ctx)
+    }
+
+    #[test]
+    fn the_local_certificate_states_are_reported_with_the_fix() {
+        let missing = signing_detail(None);
+        assert_eq!(missing.status, CheckStatus::Fail);
+        assert!(
+            missing.detail.contains("doppel signing setup"),
+            "{}",
+            missing.detail
+        );
+
+        let untrusted = signing_detail(Some(LocalSigningStatus::Untrusted { sha1: "A".into() }));
+        assert_eq!(untrusted.status, CheckStatus::Fail);
+        assert!(untrusted.detail.contains("doppel signing setup"));
+
+        let ready = signing_detail(Some(LocalSigningStatus::Present {
+            sha1: "A".into(),
+            expires: Some("2046-12-02".into()),
+        }));
+        assert_eq!(ready.status, CheckStatus::Pass);
+        assert!(ready.detail.contains("2046-12-02"));
+
+        let soon = signing_detail(Some(LocalSigningStatus::Expiring {
+            sha1: "A".into(),
+            expires: Some("2027-01-15".into()),
+            days_left: 30,
+        }));
+        assert_eq!(soon.status, CheckStatus::Warn);
+        assert!(soon.detail.contains("--renew"));
+
+        let expired = signing_detail(Some(LocalSigningStatus::Expiring {
+            sha1: "A".into(),
+            expires: None,
+            days_left: -1,
+        }));
+        assert_eq!(expired.status, CheckStatus::Fail);
+    }
+
+    #[test]
+    fn ad_hoc_signing_is_a_warning_that_points_to_the_setup() {
+        let env = super::super::testing::Env::new();
+        env.ctx
+            .store
+            .update_settings(|s| s.signing = SigningChoice::AdHoc)
+            .unwrap();
+        let check = signing_check(&env.ctx);
+        assert_eq!(check.status, CheckStatus::Warn);
+        assert!(check.detail.contains("doppel signing setup"));
     }
 }

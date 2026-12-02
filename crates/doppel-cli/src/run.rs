@@ -6,14 +6,16 @@ use doppel_core::BuildStep;
 
 use crate::args::{
     AdoptArgs, Cli, Command, CreateArgs, DeleteArgs, EditArgs, IconArgs, InstanceArg, LoginArgs,
-    RebuildArgs, SettingsCommand,
+    RebuildArgs, SettingsCommand, SigningCommand, SigningSetupArgs,
 };
 use crate::context::Context;
 use crate::error::{CliError, EXIT_FAILURE, Result};
 use crate::icon::{self, IconChoice};
 use crate::ops::edit::{BadgeChange, ConfigDirChange, EditRequest};
 use crate::ops::rebuild::{RebuildOptions, Selector};
-use crate::ops::{self, adopt, create, delete, doctor, edit, list, login, rebuild, settings};
+use crate::ops::{
+    self, adopt, create, delete, doctor, edit, list, login, rebuild, settings, signing,
+};
 use crate::render;
 
 /// Runs the command. Returns the process exit code on success (`0`, or `1` for a report that found problems,
@@ -31,6 +33,7 @@ pub fn run(cli: Cli) -> Result<u8> {
         Command::Quit(args) => cmd_quit(&ctx, &args),
         Command::Login(args) => cmd_login(&ctx, &args),
         Command::Doctor(args) => cmd_doctor(&ctx, args.json),
+        Command::Signing { action } => cmd_signing(&ctx, action),
         Command::Settings { action } => cmd_settings(&ctx, action),
     }
 }
@@ -363,5 +366,83 @@ fn cmd_settings(ctx: &Context, action: SettingsCommand) -> Result<u8> {
             println!("{}", render::settings(&view));
         }
     }
+    Ok(0)
+}
+
+fn cmd_signing(ctx: &Context, action: SigningCommand) -> Result<u8> {
+    match action {
+        SigningCommand::Status(args) => {
+            let view = signing::status(ctx)?;
+            if args.json {
+                println!("{}", to_json(&view)?);
+            } else {
+                println!("{}", render::signing(&view));
+            }
+            Ok(0)
+        }
+        SigningCommand::Setup(args) => cmd_signing_setup(ctx, &args),
+        SigningCommand::Use { choice } => {
+            let view = signing::use_choice(ctx, &choice)?;
+            println!("{}", render::settings(&view));
+            let status = signing::status(ctx)?;
+            if let Some(note) = status.note {
+                eprintln!("note: {note}");
+            }
+            Ok(0)
+        }
+    }
+}
+
+fn cmd_signing_setup(ctx: &Context, args: &SigningSetupArgs) -> Result<u8> {
+    use doppel_core::{LocalSigningAction, LocalSigningStatus};
+
+    let current = ctx.platform().local_signing_status()?;
+    if !signing::setup_needed(&current, args.renew) {
+        println!(
+            "Doppel Local Signing is already set up: {}.",
+            render::local_signing_line(&current)
+        );
+        return Ok(0);
+    }
+    let explanation = match &current {
+        LocalSigningStatus::Untrusted { .. } => {
+            "The \"Doppel Local Signing\" certificate is in your login keychain but macOS does not trust it for code signing. \
+             Doppel will add that trust again and keep the certificate, so the privacy permissions you already granted stay valid. \
+             macOS will ask for your password once."
+        }
+        LocalSigningStatus::Expiring { .. } => {
+            "The \"Doppel Local Signing\" certificate is expiring or has expired. Doppel will create a new one in your login keychain and trust it for code signing. \
+             Instances signed with the old one have a different identity, so macOS will ask again for the privacy permissions you granted them (Screen Recording, Accessibility, ...). \
+             macOS will ask for your password once."
+        }
+        _ => {
+            "A certificate named \"Doppel Local Signing\" will be created in your login keychain and trusted for code signing. \
+             It is generated on this Mac, never leaves it, and is the stable identity that lets macOS keep the privacy permissions of your instances between rebuilds. \
+             macOS will ask for your password once."
+        }
+    };
+    println!("{explanation}");
+    if !confirm("Continue?", args.yes)? {
+        return Err(CliError::Cancelled);
+    }
+    if ctx.dry_run {
+        println!("dry-run: set up Doppel Local Signing");
+        return Ok(0);
+    }
+    let outcome = signing::setup(ctx, args.renew)?;
+    println!(
+        "{}",
+        match outcome.action {
+            LocalSigningAction::Created => "Created the Doppel Local Signing certificate.",
+            LocalSigningAction::TrustRepaired => "Added the trust for code signing again.",
+            LocalSigningAction::Renewed =>
+                "Created a new Doppel Local Signing certificate. Grant the privacy permissions to your instances again.",
+            LocalSigningAction::AlreadyReady => "Nothing to do.",
+        }
+    );
+    println!(
+        "Doppel Local Signing: {}.",
+        render::local_signing_line(&outcome.status)
+    );
     Ok(0)
 }
