@@ -33,8 +33,22 @@
   <section class="panel section" aria-labelledby="credits">
     <h2 id="credits">{t.creditsTitle}</h2>
     <ul>
-      {#each t.credits as line (line)}
-        <li>{line}</li>
+      {#each t.credits as credit (credit.text)}
+        {@const link = credit.link}
+        <li>
+          {credit.text}
+          {#if link}
+            <a
+              href={link.url}
+              onclick={(event) => {
+                event.preventDefault();
+                void api.openUrl(link.url);
+              }}
+            >
+              {link.label}
+            </a>
+          {/if}
+        </li>
       {/each}
     </ul>
     <p class="muted small">{t.license}</p>

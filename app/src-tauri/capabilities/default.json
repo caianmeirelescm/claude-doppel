@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window: listen to backend events, drag and maximize the window from the toolbar, pick files and open project links. App commands need no permission.",
+  "description": "Capability for the main window: listen to backend events, drag and maximize the window from the toolbar, pick files and open project and credits links. App commands need no permission.",
   "windows": [
     "main"
   ],
@@ -16,6 +16,9 @@
       "allow": [
         {
           "url": "https://github.com/**"
+        },
+        {
+          "url": "https://dev.to/rflpazini/**"
         }
       ]
     }
