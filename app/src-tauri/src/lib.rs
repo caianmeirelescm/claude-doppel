@@ -54,6 +54,7 @@ pub fn run() {
             commands::list_instances,
             commands::create_instance,
             commands::edit_instance,
+            commands::adopt_instance,
             commands::rebuild_instance,
             commands::rebuild_outdated,
             commands::delete_instance,

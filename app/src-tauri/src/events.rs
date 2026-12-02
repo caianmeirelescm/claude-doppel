@@ -34,6 +34,8 @@ pub enum Operation {
     Rebuild,
     /// One instance of `rebuild_outdated`.
     RebuildOutdated,
+    /// `adopt_instance`.
+    Adopt,
 }
 
 /// A build step started. The bar position is `index / (total - 1)`; the last step is `done`.
