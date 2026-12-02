@@ -142,6 +142,9 @@ pub struct BuildOutcome {
     pub app_path: PathBuf,
     /// Version of the base app it was built from; store it as `built_from_version`.
     pub built_from_version: Version,
+    /// Non-fatal problems the caller should show, such as an ad-hoc signature (privacy permissions
+    /// will not persist) or a failed Dock refresh. Empty on a clean build.
+    pub warnings: Vec<String>,
 }
 
 /// A code-signing identity available on this machine.
@@ -259,6 +262,7 @@ mod tests {
             Ok(BuildOutcome {
                 app_path: instance.app_path.clone(),
                 built_from_version: Version::parse("1.0.0")?,
+                warnings: Vec::new(),
             })
         }
         fn delete(&self, _: &Instance, _: bool) -> Result<()> {
