@@ -1,0 +1,275 @@
+//! Human-readable output: aligned tables and the doctor report. Pure functions that return text, so they can
+//! be tested without a terminal.
+
+use crate::ops::doctor::{Check, CheckStatus, DoctorReport};
+use crate::ops::list::ListReport;
+use crate::ops::settings::SettingsView;
+
+/// Lays out `rows` under `headers` with every column as wide as its widest cell (counted in characters).
+#[must_use]
+pub fn table(headers: &[&str], rows: &[Vec<String>]) -> String {
+    let columns = headers.len();
+    let mut widths: Vec<usize> = headers.iter().map(|h| h.chars().count()).collect();
+    for row in rows {
+        for (i, cell) in row.iter().enumerate().take(columns) {
+            widths[i] = widths[i].max(cell.chars().count());
+        }
+    }
+    let line = |cells: Vec<&str>| {
+        let mut out = String::new();
+        for (i, cell) in cells.iter().enumerate() {
+            if i + 1 == columns {
+                out.push_str(cell);
+            } else {
+                out.push_str(cell);
+                let pad = widths[i].saturating_sub(cell.chars().count());
+                out.push_str(&" ".repeat(pad + 2));
+            }
+        }
+        out.trim_end().to_owned()
+    };
+    let mut lines = vec![line(headers.to_vec())];
+    for row in rows {
+        lines.push(line(row.iter().map(String::as_str).collect()));
+    }
+    lines.join("\n")
+}
+
+/// The table `doppel list` prints.
+#[must_use]
+pub fn list(report: &ListReport) -> String {
+    if report.entries.is_empty() {
+        return "No instances yet. Create one with `doppel create --name <NAME>`.".to_owned();
+    }
+    let dash = || "-".to_owned();
+    let rows: Vec<Vec<String>> = report
+        .entries
+        .iter()
+        .map(|e| {
+            let mut status = e.status.label().to_owned();
+            if let Some(detail) = &e.status_detail {
+                status.push_str(&format!(" ({detail})"));
+            }
+            vec![
+                e.name.clone(),
+                e.slug.clone(),
+                e.built_from_version.clone().unwrap_or_else(dash),
+                e.base_version.clone().unwrap_or_else(dash),
+                status,
+                if e.update_check { "on" } else { "off" }.to_owned(),
+                e.app_path.display().to_string(),
+            ]
+        })
+        .collect();
+    table(
+        &[
+            "NAME",
+            "SLUG",
+            "BUILT FROM",
+            "BASE",
+            "STATUS",
+            "UPDATES",
+            "APP",
+        ],
+        &rows,
+    )
+}
+
+fn marker(status: CheckStatus) -> &'static str {
+    match status {
+        CheckStatus::Pass => "ok  ",
+        CheckStatus::Warn => "warn",
+        CheckStatus::Fail => "FAIL",
+    }
+}
+
+fn check_line(check: &Check, name_width: usize) -> String {
+    format!(
+        "  [{}] {:<name_width$}  {}",
+        marker(check.status),
+        check.name,
+        check.detail
+    )
+}
+
+/// The report `doppel doctor` prints.
+#[must_use]
+pub fn doctor(report: &DoctorReport) -> String {
+    let mut scopes: Vec<&str> = Vec::new();
+    for check in &report.checks {
+        if !scopes.contains(&check.scope.as_str()) {
+            scopes.push(&check.scope);
+        }
+    }
+    let name_width = report
+        .checks
+        .iter()
+        .map(|c| c.name.chars().count())
+        .max()
+        .unwrap_or(0);
+    let mut out = String::new();
+    for scope in scopes {
+        let title = if scope == "global" {
+            "Environment".to_owned()
+        } else {
+            format!("Instance {scope:?}")
+        };
+        out.push_str(&title);
+        out.push('\n');
+        for check in report.checks.iter().filter(|c| c.scope == scope) {
+            out.push_str(&check_line(check, name_width));
+            out.push('\n');
+        }
+        out.push('\n');
+    }
+    let (failed, warnings) = (report.failed(), report.warnings());
+    out.push_str(&if failed == 0 {
+        format!("All checks passed ({warnings} warning(s)).")
+    } else {
+        format!("{failed} check(s) failed, {warnings} warning(s).")
+    });
+    out
+}
+
+/// The lines `doppel settings get` prints.
+#[must_use]
+pub fn settings(view: &SettingsView) -> String {
+    let rows = [
+        vec![
+            "base-app-path".to_owned(),
+            view.base_app_path
+                .as_ref()
+                .map_or_else(|| "auto".to_owned(), |p| p.display().to_string()),
+        ],
+        vec!["signing".to_owned(), view.signing.clone()],
+        vec!["max-instances".to_owned(), view.max_instances.to_string()],
+        vec![
+            "default-update-check".to_owned(),
+            if view.default_update_check {
+                "on"
+            } else {
+                "off"
+            }
+            .to_owned(),
+        ],
+    ];
+    rows.iter()
+        .map(|r| format!("{:<22}{}", r[0], r[1]))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ops::list::{ListEntry, Status};
+    use doppel_core::IconSpec;
+
+    fn entry(name: &str, status: Status, built: Option<&str>) -> ListEntry {
+        ListEntry {
+            id: "id".into(),
+            name: name.into(),
+            slug: name.to_lowercase(),
+            bundle_id: "b".into(),
+            app_path: format!("/Apps/{name}.app").into(),
+            data_dir: "/d".into(),
+            built_from_version: built.map(str::to_owned),
+            base_version: Some("2.0.0".into()),
+            skipped_version: None,
+            status,
+            status_detail: None,
+            update_check: status != Status::Outdated,
+            claude_config_dir: None,
+            icon: IconSpec::default(),
+        }
+    }
+
+    #[test]
+    fn the_list_is_an_aligned_table() {
+        let report = ListReport {
+            base_version: Some(doppel_core::Version::parse("2.0.0").unwrap()),
+            entries: vec![
+                entry("Work", Status::UpToDate, Some("2.0.0")),
+                entry("Personal account", Status::Outdated, Some("1.5.0")),
+                entry("Gone", Status::MissingApp, None),
+            ],
+        };
+        let text = list(&report);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 4);
+        assert!(lines[0].starts_with("NAME "));
+        let slug_col = lines[0].find("SLUG").unwrap();
+        assert_eq!(lines[1].find("work").unwrap(), slug_col);
+        assert_eq!(lines[2].find("personal account").unwrap(), slug_col);
+        assert!(lines[1].contains("up to date"));
+        assert!(lines[2].contains("outdated") && lines[2].contains("off"));
+        assert!(lines[3].contains("missing app") && lines[3].contains("  -  "));
+        assert!(lines[1].ends_with("/Apps/Work.app"));
+    }
+
+    #[test]
+    fn an_empty_list_says_how_to_start() {
+        let report = ListReport {
+            base_version: None,
+            entries: vec![],
+        };
+        assert!(list(&report).contains("doppel create"));
+    }
+
+    #[test]
+    fn broken_instances_show_the_reason() {
+        let mut broken = entry("Work", Status::Broken, Some("2.0.0"));
+        broken.status_detail = Some("Claude-bin is missing".into());
+        let text = list(&ListReport {
+            base_version: None,
+            entries: vec![broken],
+        });
+        assert!(text.contains("broken (Claude-bin is missing)"), "{text}");
+    }
+
+    #[test]
+    fn the_doctor_report_groups_checks_and_summarizes() {
+        let check = |scope: &str, name: &str, status, detail: &str| Check {
+            scope: scope.into(),
+            name: name.into(),
+            status,
+            detail: detail.into(),
+        };
+        let report = DoctorReport {
+            checks: vec![
+                check(
+                    "global",
+                    "official Claude app",
+                    CheckStatus::Pass,
+                    "/A/Claude.app",
+                ),
+                check("Work", "launcher", CheckStatus::Fail, "missing"),
+                check("Work", "version", CheckStatus::Warn, "old"),
+            ],
+            native_hosts: vec![],
+        };
+        let text = doctor(&report);
+        assert!(text.starts_with("Environment\n  [ok  ] official Claude app"));
+        assert!(text.contains("Instance \"Work\"\n  [FAIL] launcher"));
+        assert!(text.ends_with("1 check(s) failed, 1 warning(s)."));
+        let fine = DoctorReport {
+            checks: vec![check("global", "x", CheckStatus::Pass, "")],
+            native_hosts: vec![],
+        };
+        assert!(doctor(&fine).ends_with("All checks passed (0 warning(s))."));
+    }
+
+    #[test]
+    fn settings_are_printed_one_per_line() {
+        let text = settings(&SettingsView {
+            base_app_path: None,
+            signing: "doppel-local".into(),
+            max_instances: 10,
+            default_update_check: true,
+        });
+        assert_eq!(
+            text,
+            "base-app-path         auto\nsigning               doppel-local\nmax-instances         10\ndefault-update-check  on"
+        );
+    }
+}

@@ -1,0 +1,237 @@
+//! The operations of the command line as plain functions: each takes a [`Context`] and returns structured
+//! results, so the GUI can call the same code and show its own progress.
+//!
+//! Operations that build an app take a `progress` callback that is called once when each
+//! [`BuildStep`](doppel_core::BuildStep) starts.
+
+use std::path::{Path, PathBuf};
+
+use doppel_core::{BuildOptions, BuildStep, Instance, Platform};
+
+use crate::context::Context;
+use crate::error::{CliError, Result};
+
+pub mod adopt;
+pub mod create;
+pub mod delete;
+pub mod doctor;
+pub mod edit;
+pub mod list;
+pub mod login;
+pub mod rebuild;
+pub mod settings;
+
+/// A progress callback for builds.
+pub type Progress<'a> = &'a mut dyn FnMut(BuildStep);
+
+/// Builds `instance` with `platform` and records the result in the store: the app path, the version it was
+/// built from, and a cleared "skipped version". Returns the updated instance and the build warnings.
+///
+/// The official app must be installed ([`CliError::BaseMissing`] otherwise).
+pub(crate) fn build_instance(
+    ctx: &Context,
+    platform: &dyn Platform,
+    instance: &Instance,
+    progress: Progress<'_>,
+) -> Result<(Instance, Vec<String>)> {
+    let base = ctx.require_base()?;
+    let settings = ctx.settings()?;
+    let options = BuildOptions {
+        base: Some(base),
+        signing: settings.signing,
+        quit_if_running: false,
+    };
+    let outcome = platform.build(instance, &options, progress)?;
+    let updated = ctx.store.update(instance.id, |i| {
+        i.app_path = outcome.app_path.clone();
+        i.built_from_version = Some(outcome.built_from_version.clone());
+        i.skipped_version = None;
+        Ok(())
+    })?;
+    Ok((updated, outcome.warnings))
+}
+
+/// Expands a leading `~` and makes the path absolute (without touching the disk).
+pub fn expand_path(path: &Path) -> Result<PathBuf> {
+    let text = path.to_string_lossy();
+    let expanded = if text == "~" || text.starts_with("~/") {
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|h| h.is_absolute())
+            .ok_or_else(|| CliError::invalid("cannot expand `~`: HOME is not set"))?;
+        home.join(text[1..].trim_start_matches('/'))
+    } else {
+        path.to_path_buf()
+    };
+    std::path::absolute(&expanded)
+        .map_err(|e| CliError::invalid(format!("invalid path {}: {e}", expanded.display())))
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    //! A fake backend and a temporary context for the unit tests of the operations.
+
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
+
+    use doppel_core::{
+        BaseApp, BuildOptions, BuildOutcome, BuildStep, Error, Instance, InstanceStrategy,
+        Platform, ProgressFn, Result as CoreResult, SigningIdentity, Store, Version,
+    };
+
+    use crate::context::{Context, PlatformFactory};
+
+    /// What the fake backend did, in order.
+    #[derive(Debug, Default)]
+    pub struct Log {
+        pub events: Vec<String>,
+        pub running: Vec<PathBuf>,
+        pub fail_builds: bool,
+        pub running_polls: usize,
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct Fake {
+        pub dest: PathBuf,
+        pub base: Option<Version>,
+        pub log: Arc<Mutex<Log>>,
+    }
+
+    impl Platform for Fake {
+        fn strategy(&self) -> InstanceStrategy {
+            InstanceStrategy::BundleCopy
+        }
+        fn discover_base(&self) -> CoreResult<BaseApp> {
+            match &self.base {
+                Some(version) => Ok(BaseApp {
+                    path: PathBuf::from("/fake/Claude.app"),
+                    version: version.clone(),
+                }),
+                None => Err(Error::BaseAppNotFound),
+            }
+        }
+        fn base_version(&self) -> CoreResult<Version> {
+            Ok(self.discover_base()?.version)
+        }
+        fn build(
+            &self,
+            instance: &Instance,
+            options: &BuildOptions,
+            progress: ProgressFn<'_>,
+        ) -> CoreResult<BuildOutcome> {
+            let mut log = self.log.lock().unwrap();
+            log.events.push(format!("build {}", instance.name));
+            if log.fail_builds {
+                return Err(Error::Platform("build failed on purpose".into()));
+            }
+            drop(log);
+            progress(BuildStep::Validate);
+            let base = options.base.clone().unwrap();
+            let app_path = self.dest.join(format!("{}.app", instance.name));
+            fs::create_dir_all(app_path.join("Contents")).unwrap();
+            fs::write(app_path.join("Contents/marker"), &instance.name).unwrap();
+            progress(BuildStep::Done);
+            Ok(BuildOutcome {
+                app_path,
+                built_from_version: base.version,
+                warnings: vec!["fake warning".to_owned()],
+            })
+        }
+        fn delete(&self, instance: &Instance, keep_data: bool) -> CoreResult<()> {
+            self.log
+                .lock()
+                .unwrap()
+                .events
+                .push(format!("delete {} keep_data={keep_data}", instance.name));
+            let _ = fs::remove_dir_all(&instance.app_path);
+            Ok(())
+        }
+        fn is_running(&self, instance: &Instance) -> CoreResult<bool> {
+            let mut log = self.log.lock().unwrap();
+            if log.running_polls > 0 {
+                log.running_polls -= 1;
+                return Ok(true);
+            }
+            Ok(log.running.contains(&instance.app_path))
+        }
+        fn quit(&self, instance: &Instance) -> CoreResult<()> {
+            self.log
+                .lock()
+                .unwrap()
+                .events
+                .push(format!("quit {}", instance.name));
+            Ok(())
+        }
+        fn launch(&self, instance: &Instance) -> CoreResult<()> {
+            self.log
+                .lock()
+                .unwrap()
+                .events
+                .push(format!("launch {}", instance.name));
+            Ok(())
+        }
+        fn signing_identities(&self) -> CoreResult<Vec<SigningIdentity>> {
+            Ok(Vec::new())
+        }
+    }
+
+    pub struct Env {
+        pub dir: tempfile::TempDir,
+        pub ctx: Context,
+        pub log: Arc<Mutex<Log>>,
+    }
+
+    impl Env {
+        pub fn new() -> Self {
+            Self::with_base(Some("2.0.0"))
+        }
+
+        pub fn with_base(base: Option<&str>) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            let apps = root.join("apps");
+            fs::create_dir_all(&apps).unwrap();
+            let log = Arc::new(Mutex::new(Log::default()));
+            let base = base.map(|v| Version::parse(v).unwrap());
+            let factory: PlatformFactory = {
+                let log = log.clone();
+                Arc::new(move |dest: &Path| {
+                    Ok(Box::new(Fake {
+                        dest: dest.to_path_buf(),
+                        base: base.clone(),
+                        log: log.clone(),
+                    }) as Box<dyn Platform>)
+                })
+            };
+            let ctx = Context::new(
+                Store::in_dir(root.join("home")),
+                apps,
+                root.join("data"),
+                factory,
+            )
+            .unwrap();
+            Self { dir, ctx, log }
+        }
+
+        pub fn events(&self) -> Vec<String> {
+            self.log.lock().unwrap().events.clone()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_are_expanded_and_made_absolute() {
+        let home = std::env::var("HOME").unwrap();
+        assert_eq!(
+            expand_path(Path::new("~/x")).unwrap(),
+            Path::new(&home).join("x")
+        );
+        assert_eq!(expand_path(Path::new("/a/b")).unwrap(), Path::new("/a/b"));
+        assert!(expand_path(Path::new("rel")).unwrap().is_absolute());
+    }
+}
