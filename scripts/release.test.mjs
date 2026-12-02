@@ -7,7 +7,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { changelogSection } from "./release-notes.mjs";
-import { tagNeeded } from "./release-tag-needed.mjs";
+import {
+  compareVersions,
+  isPrerelease,
+  parseVersion,
+  releaseFlags,
+  tagNeeded,
+} from "./release-tag-needed.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -74,4 +80,80 @@ test("changelogSection: empty for a missing or empty section", () => {
   assert.equal(changelogSection(changelog, "0.3.0"), "");
   assert.equal(changelogSection(changelog, "0.1"), "");
   assert.equal(changelogSection(changelog, "Unreleased"), "");
+});
+
+test("parseVersion / isPrerelease", () => {
+  assert.equal(parseVersion("1.2"), null);
+  assert.equal(parseVersion("x1.2.3"), null);
+  assert.deepEqual(parseVersion("v1.2.3").core, [1, 2, 3]);
+  assert.deepEqual(parseVersion("1.2.3-rc.1+build.5").pre, ["rc", "1"]);
+  assert.equal(isPrerelease("0.1.0"), false);
+  assert.equal(isPrerelease("v0.1.0+build.7"), false);
+  assert.equal(isPrerelease("0.2.0-rc.1"), true);
+  assert.equal(isPrerelease("1.0.0-0"), true);
+  assert.throws(() => isPrerelease("nope"));
+});
+
+test("compareVersions follows semver precedence", () => {
+  // The ordering from semver.org, section 11.
+  const ordered = [
+    "1.0.0-alpha",
+    "1.0.0-alpha.1",
+    "1.0.0-alpha.beta",
+    "1.0.0-beta",
+    "1.0.0-beta.2",
+    "1.0.0-beta.11",
+    "1.0.0-rc.1",
+    "1.0.0",
+    "1.0.1",
+    "1.1.0",
+    "2.0.0",
+    "10.0.0",
+  ];
+  for (let i = 0; i < ordered.length; i++) {
+    for (let j = 0; j < ordered.length; j++) {
+      assert.equal(compareVersions(ordered[i], ordered[j]), Math.sign(i - j), `${ordered[i]} vs ${ordered[j]}`);
+    }
+  }
+  assert.equal(compareVersions("v1.2.3", "1.2.3+build"), 0, "a leading v and build metadata are ignored");
+  assert.equal(compareVersions("0.9.0", "0.10.0"), -1, "numbers, not strings");
+  assert.throws(() => compareVersions("1.0", "1.0.0"));
+});
+
+test("releaseFlags: a prerelease is never latest", () => {
+  assert.deepEqual(releaseFlags("0.2.0-rc.1", []), { prerelease: true, latest: false });
+  assert.deepEqual(releaseFlags("0.2.0-rc.1", ["v0.1.0"]), { prerelease: true, latest: false });
+  assert.deepEqual(releaseFlags("9.0.0-beta.1", ["v1.0.0"]), { prerelease: true, latest: false });
+});
+
+test("releaseFlags: the first stable release is latest", () => {
+  assert.deepEqual(releaseFlags("0.1.0", []), { prerelease: false, latest: true });
+  assert.deepEqual(releaseFlags("0.1.0", ["not-a-version", "nightly"]), { prerelease: false, latest: true });
+});
+
+test("releaseFlags: a stable release is latest only if it is the greatest", () => {
+  assert.deepEqual(releaseFlags("0.2.0", ["v0.1.0"]), { prerelease: false, latest: true });
+  assert.deepEqual(releaseFlags("0.10.0", ["v0.9.0", "v0.2.0"]), { prerelease: false, latest: true });
+  // An older patch of an older line (a backport) must not take "latest" away from a newer release.
+  assert.deepEqual(releaseFlags("0.1.1", ["v0.1.0", "v0.2.0"]), { prerelease: false, latest: false });
+  assert.deepEqual(releaseFlags("1.9.9", ["v2.0.0"]), { prerelease: false, latest: false });
+});
+
+test("releaseFlags: published prereleases do not count against a stable release", () => {
+  // 0.2.0 stable is newer than its own 0.2.0-rc.1, and an rc of a later version is not a stable release.
+  assert.deepEqual(releaseFlags("0.2.0", ["v0.2.0-rc.1", "v0.1.0"]), { prerelease: false, latest: true });
+  assert.deepEqual(releaseFlags("0.2.0", ["v0.3.0-rc.1"]), { prerelease: false, latest: true });
+});
+
+test("release-tag-needed.mjs flags: reads tags on stdin and prints the two flags", () => {
+  const script = path.join(here, "release-tag-needed.mjs");
+  const run = (version, tags) =>
+    execFileSync("node", [script, "flags", version], {
+      encoding: "utf8",
+      input: tags.map((t) => `${t}\n`).join(""),
+    });
+  assert.equal(run("0.1.0", []), "prerelease=false\nlatest=true\n");
+  assert.equal(run("v0.2.0-rc.1", ["v0.1.0"]), "prerelease=true\nlatest=false\n");
+  assert.equal(run("0.1.1", ["v0.1.0", "v0.2.0"]), "prerelease=false\nlatest=false\n");
+  assert.throws(() => execFileSync("node", [script, "flags", "bad"], { input: "", stdio: "pipe" }));
 });
