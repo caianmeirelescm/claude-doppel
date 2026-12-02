@@ -18,6 +18,7 @@ rust-version = "1.85"
 
 [workspace.dependencies]
 # Internal crates
+doppel-cli = { path = "crates/doppel-cli" }
 doppel-core = { path = "crates/doppel-core" }
 doppel-icons = { path = "crates/doppel-icons" }
 doppel-platform = { path = "crates/doppel-platform" }

@@ -41,7 +41,7 @@ mod fixture;
 
 use std::path::PathBuf;
 
-use image::RgbaImage;
+pub use image::RgbaImage;
 
 pub use crate::badge::{draw_badge, validate_badge};
 pub use crate::color::Rgb;

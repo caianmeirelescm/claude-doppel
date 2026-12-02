@@ -121,6 +121,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_core_palette_mirrors_the_icon_presets() {
+        // doppel-icons is the source of truth; doppel-core keeps a copy of the list.
+        assert_eq!(doppel_core::palette::ALL.len(), doppel_icons::PRESETS.len());
+        for (core, preset) in doppel_core::palette::ALL.iter().zip(doppel_icons::PRESETS) {
+            assert_eq!(core.id, preset.id);
+            assert_eq!(core.label, preset.name);
+            assert_eq!(core.colors.bg.to_hex(), preset.bg.to_hex(), "{}", core.id);
+            assert_eq!(
+                core.colors.star.to_hex(),
+                preset.star.to_hex(),
+                "{}",
+                core.id
+            );
+            assert_eq!(preset_colors(core.id).unwrap(), core.colors);
+        }
+    }
+
+    #[test]
     fn presets_are_found_by_id() {
         let colors = preset_colors("white-orange").unwrap();
         assert_eq!(colors.bg.to_hex(), "#FAF9F5");
