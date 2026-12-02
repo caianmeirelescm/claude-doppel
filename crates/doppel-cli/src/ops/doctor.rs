@@ -25,7 +25,6 @@ use crate::context::Context;
 use crate::error::{CliError, Result};
 use crate::inspect::{self, MAIN_BINARY, OFFICIAL_BUNDLE_ID, REAL_BINARY};
 
-
 /// The launcher is a small program; anything bigger is not it (and is never executed).
 const MAX_LAUNCHER_BYTES: u64 = 16 * 1024 * 1024;
 /// A string that only the launcher contains.
