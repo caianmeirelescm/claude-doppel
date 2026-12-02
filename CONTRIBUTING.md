@@ -54,7 +54,15 @@ pnpm -C app check
 pnpm -C app test
 node scripts/check-versions.mjs     # the three versions must match (also run by `pnpm -C app test`)
 node scripts/check-links.mjs        # relative links in the Markdown files must resolve
+node --test scripts/release.test.mjs  # the release helper scripts (tag needed, notes, prerelease/latest flags)
+bash scripts/test-release.sh        # release-plan.sh and release-publish.sh against a stubbed `gh`
+bash scripts/test-install.sh        # install.sh against fake releases, in temp folders (macOS only)
 ```
+
+Tests never put a real notification or dialog on your screen: `doppel-cli` skips notifications under `cfg!(test)`,
+the tests of `doppel-app` open their contexts with `Context::quiet()`, and every test that starts the `doppel`
+binary or a launcher sets `DOPPEL_TEST_NO_UI=1` on it (CI sets it for the whole job as well). Nothing sets it for
+`cargo run`, so a development run behaves like the real thing.
 
 The frontend tests (Vitest and Testing Library on jsdom) run against the in-memory backend `app/src/lib/mock.ts`.
 That backend is used only outside Tauri.
@@ -118,21 +126,35 @@ These protect your own machine. They are not optional.
 
 ## Releasing
 
-Only a maintainer does this, and publishing needs the maintainer's explicit OK.
+Only a maintainer does this, and merging the release pull request publishes the release, so it needs the
+maintainer's explicit OK.
 
 1. Bump the version in the three places and keep them equal. `node scripts/check-versions.mjs` fails otherwise:
    - `version` under `[workspace.package]` in `Cargo.toml` (then `cargo check` updates `Cargo.lock`);
    - `version` in `app/package.json`;
    - `version` in `app/src-tauri/tauri.conf.json`.
-2. In `CHANGELOG.md`, rename "Unreleased" to the new version and date, and start a new empty "Unreleased".
+2. In `CHANGELOG.md`, rename "Unreleased" to `[X.Y.Z] — YYYY-MM-DD` and start a new empty "Unreleased" above it. The
+   section of the new version becomes the release notes (without one, GitHub's generated notes are used).
 3. Run all the checks, commit (`chore(release): vX.Y.Z`) and merge to `main` through a pull request.
-4. Create the version tag on the merge commit and push it (`vX.Y.Z`, for example `v0.1.0`).
-5. The **Release** workflow (`.github/workflows/release.yml`) starts on the tag. On a macOS runner it checks the tag
-   against the version, runs the checks, builds the sidecars and the app, and uploads
-   `Doppel for Claude_<version>_aarch64.dmg`, a zip of the `.app` and a checksum file to a **draft** GitHub Release
-   with generated notes. You can also start it by hand from the Actions tab (`workflow_dispatch`).
-6. Download the draft assets, try them on a clean user account, edit the notes and **publish the release by hand**.
-   Nothing is published automatically.
+4. That is all. The **Release** workflow (`.github/workflows/release.yml`) runs on every push to `main`. When the
+   version in the three files has no `vX.Y.Z` tag yet, it checks the version, runs the checks, builds the sidecars
+   and the app on a macOS runner, collects `Doppel-for-Claude_<version>_aarch64.dmg`,
+   `Doppel-for-Claude_<version>_aarch64.app.zip` and `SHA256SUMS.txt`, tests `install.sh` against those files, and
+   publishes the GitHub Release (the tag `vX.Y.Z` is created on the merge commit). A version that already has a tag
+   is skipped, so ordinary merges release nothing.
+5. Check the published release: `install.sh` (which installs the latest release) and the `.dmg`, on a clean user
+   account if you can.
+
+You can also start the workflow by hand from the Actions tab (`workflow_dispatch`): on `main` it behaves like a push;
+on another branch it only builds and uploads the files as a workflow artifact (a dry run). A `vX.Y.Z` tag pushed by
+hand still works (it must match the version, and a release that is already published is left alone).
+If a run fails after the draft release was created, fix the cause and re-run it: it reuses the draft and publishes
+only when every file is attached. Publishing is a separate job that looks the exact tag up again before every change
+and does nothing when the release is already published, so re-running an old run can never overwrite a release.
+Publishing is serialized per version, and dry runs are not serialized at all.
+A version with a suffix (`0.2.0-rc.1`) is published as a prerelease and never as "latest" (the installer, which asks
+for `/releases/latest`, never picks it; `DOPPEL_VERSION=v0.2.0-rc.1` installs it on purpose). A stable version is marked
+"latest" only when it is greater than every published stable release, so a backported `0.1.1` after `0.2.0` is not.
 
 Releases are only ad-hoc signed and not notarized, and the workflow needs no secrets. When a Developer ID and
 notarization are set up, the commented `APPLE_*` placeholders in the workflow show where the repository secrets

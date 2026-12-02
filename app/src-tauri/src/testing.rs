@@ -255,7 +255,10 @@ impl Env {
                         }) as Box<dyn Platform>)
                     })
                 };
+                // Quiet: `cfg!(test)` does not reach `doppel-cli`, so without this a test that rebuilds or
+                // deletes an instance would put a real notification on the screen.
                 Context::new(Store::in_dir(&home), apps.clone(), data.clone(), factory)
+                    .map(Context::quiet)
                     .map_err(Into::into)
             })
         };

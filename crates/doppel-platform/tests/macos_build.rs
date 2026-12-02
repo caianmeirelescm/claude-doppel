@@ -311,6 +311,7 @@ fn builds_a_signed_instance_from_the_official_app() {
     let main = bundle::macos_binary(&app, "Claude");
     let out = Command::new(&main)
         .arg("--doppel-launcher-version")
+        .env("DOPPEL_TEST_NO_UI", "1")
         .output()
         .unwrap();
     assert!(String::from_utf8_lossy(&out.stdout).starts_with("doppel-launcher "));
@@ -327,6 +328,7 @@ fn builds_a_signed_instance_from_the_official_app() {
             .env("PATH", "/nonexistent")
             .env("DOPPEL_HOME", &home)
             .env("DOPPEL_DRY_RUN", "1")
+            .env("DOPPEL_TEST_NO_UI", "1")
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);

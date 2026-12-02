@@ -14,6 +14,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Backstop: no test may put a real notification or dialog on a runner (the tests also guard themselves).
+  DOPPEL_TEST_NO_UI: "1"
 
 jobs:
   gates:
@@ -95,3 +97,14 @@ jobs:
         run: |
           node scripts/check-versions.mjs
           node scripts/check-links.mjs
+          node --test scripts/release.test.mjs
+
+      # The release plan and publish scripts against a stubbed `gh` (nothing is sent to GitHub).
+      - name: Release scripts tests (stubbed gh)
+        if: runner.os != 'Windows'
+        run: bash scripts/test-release.sh
+
+      # Runs install.sh against fake release files in temporary folders (no network, nothing in /Applications).
+      - name: install.sh tests
+        if: runner.os == 'macOS'
+        run: bash scripts/test-install.sh

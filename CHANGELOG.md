@@ -5,6 +5,8 @@ project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.1.0] — 2026-12-02
+
 First public version (0.1.0), macOS only.
 
 ### Added
@@ -38,8 +40,14 @@ First public version (0.1.0), macOS only.
 - Optional separate Claude Code and Cowork settings folder per instance (`CLAUDE_CONFIG_DIR`).
 - "Install `doppel` command" in Settings: a symbolic link `~/.local/bin/doppel` to the command line tool inside the
   app.
-- `.app` and `.dmg` packaging, and a GitHub Actions release workflow that builds them on a version tag and attaches
-  them to a draft release.
+- `.app` and `.dmg` packaging, and a GitHub Actions release workflow that builds them and publishes a GitHub Release
+  automatically when a push to `main` carries a version that has no tag yet (the release notes come from this file).
+- `install.sh`, a one-line installer for Apple Silicon Macs: it downloads the latest release with `curl` (so the app
+  is not quarantined and macOS opens it without the "unidentified developer" prompt), verifies the SHA-256
+  checksum, refuses to run while the app is open (or while another installer works in the same folder) and replaces
+  only an older Doppel for Claude. It installs in `~/Applications` when `/Applications` is not writable, and the app
+  and the `doppel` command now use the same rule for new instances (`--apps-dir` / `DOPPEL_APPS_DIR` still win), so
+  a standard account can create instances right after installing.
 - Documentation: README, contributing guide, security policy, architecture and porting notes, signing notes, issue
   and pull request templates.
 

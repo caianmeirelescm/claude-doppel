@@ -51,29 +51,53 @@ never modifies that original app.
 - No Apple Developer account. Doppel creates its own local signing certificate; an Apple Development certificate
   is optional.
 
-The prebuilt `.dmg` on the Releases page is built for Apple Silicon. On an Intel Mac, build from source.
+The prebuilt releases (the installer and the `.dmg`) are built for Apple Silicon. On an Intel Mac, build from source.
 
 ## Install
 
 Pick one of three ways.
 
-### 1. Download the `.dmg`
+### 1. One-line installer (recommended)
 
-1. Download the `.dmg` (named like `Doppel.for.Claude_<version>_aarch64.dmg`) from the
+```bash
+curl -fsSL https://raw.githubusercontent.com/caianmeirelescm/claude-doppel/main/install.sh | bash
+```
+
+The script downloads the latest release from GitHub, checks its SHA-256 checksum, and installs
+**Doppel for Claude** in `/Applications` (or `~/Applications` if you cannot write to `/Applications`). It needs no
+administrator rights, refuses to run while Doppel is open or while another installer is working in the same folder,
+and only ever replaces an older Doppel for Claude. "Latest" means the latest stable release: a prerelease
+(for example `v0.2.0-rc.1`) is never picked. Set `DOPPEL_VERSION=v0.1.0` to install a specific version (a prerelease
+too) or `DOPPEL_INSTALL_DIR=<folder>` to choose the folder.
+
+Why this does not trigger the macOS "unidentified developer" warning: macOS marks files that a *browser*
+downloads with a quarantine attribute (`com.apple.quarantine`), and Gatekeeper blocks a quarantined app that is not
+notarized. `curl` does not set that attribute, so the app opens normally. The app is still ad-hoc signed and not
+notarized (see the [roadmap](#roadmap)), and the checksum comes from the same release as the file, so it protects
+against a corrupt download, not against a compromised release. As with any `curl | bash`, **read the script first**:
+[install.sh](install.sh) is short, and you can download it, read it and run it with `bash install.sh`.
+
+### 2. Download the `.dmg`
+
+1. Download the `.dmg` (named like `Doppel-for-Claude_<version>_aarch64.dmg`) from the
    [Releases](https://github.com/caianmeirelescm/claude-doppel/releases) page. A `SHA256SUMS.txt` file is next to it.
 2. Open it and drag **Doppel for Claude** to your Applications folder.
-3. The app is not notarized yet (see the [roadmap](#roadmap)), so macOS will refuse the first launch. To open it
-   once, either:
-   - right-click (or Control-click) the app in Applications, choose **Open**, then **Open** again in the dialog;
-     or
-   - try to open it normally, then go to **System Settings > Privacy & Security**, scroll to the message about
-     "Doppel for Claude" and choose **Open Anyway**.
+3. A browser download is quarantined and the app is not notarized, so macOS refuses the first launch. To allow it,
+   either:
+   - try to open the app, then go to **System Settings > Privacy & Security**, scroll to the message about
+     "Doppel for Claude" and choose **Open Anyway** (on macOS 15 and later, right-click > Open and Control-click >
+     Open no longer bypass Gatekeeper); or
+   - remove the quarantine attribute from this one app in Terminal:
+
+     ```bash
+     xattr -dr com.apple.quarantine "/Applications/Doppel for Claude.app"
+     ```
 
    After that it opens normally. Do not turn off Gatekeeper for your whole Mac to run this app.
 
    If you prefer not to trust a binary you did not build, build from source (next section) and read the code first.
 
-### 2. Build from source
+### 3. Build from source
 
 You need [rustup](https://rustup.rs) (stable Rust), Node.js (LTS) and [pnpm](https://pnpm.io).
 
@@ -87,11 +111,11 @@ pnpm -C app tauri build --bundles app,dmg         # builds the app and the .dmg
 
 The result is in `target/release/bundle/macos/Doppel for Claude.app` and
 `target/release/bundle/dmg/`. Copy the app to `/Applications`. A build you made yourself is not quarantined, so
-macOS opens it without the warning above. If the `.dmg` step stops with a Finder "AppleEvent timed out" error
+macOS opens it without a warning. If the `.dmg` step stops with a Finder "AppleEvent timed out" error
 (the bundler asks Finder to lay out the disk image window), run the same command with `CI=true` in front of it, which
 skips that cosmetic step.
 
-### 3. Install the `doppel` command in the terminal
+### 4. Install the `doppel` command in the terminal
 
 Open the app, go to **Settings > Terminal command** and press **Install `doppel` command**. This creates a
 symbolic link `~/.local/bin/doppel` that points at the command line tool inside the app
@@ -193,7 +217,7 @@ turning it off does not break the signature.
 
 ## Usage: CLI
 
-Everything the GUI does is also available as `doppel` (see [Install](#3-install-the-doppel-command-in-the-terminal)).
+Everything the GUI does is also available as `doppel` (see [Install](#4-install-the-doppel-command-in-the-terminal)).
 An *instance* argument is an id, a slug or a name.
 
 ```text
@@ -244,7 +268,8 @@ Icon options of `create` and `edit` (they cannot be mixed): `--preset <ID>` (`wh
 `--no-update-check` (`create`) or `--update-check on|off` (`edit`), `--claude-config-dir <DIR>` (and
 `--no-claude-config-dir` on `edit`), and `--launch` on `create`.
 
-Global options, accepted by every command: `--apps-dir <DIR>` (where instance apps go; default `/Applications`),
+Global options, accepted by every command: `--apps-dir <DIR>` (where instance apps go; default `/Applications`, or `~/Applications` when you cannot write
+to `/Applications`, the same rule as the installer, so the app and the CLI agree),
 `--data-root <DIR>`, `--launcher <FILE>`, `--no-register` and `--no-amfi-smoke`. They exist for tests and power
 users. `doppel <command> --help` documents each command.
 
@@ -271,7 +296,7 @@ Exit codes: `0` success, `1` failure (including `doctor` finding failed checks, 
 ## How it works
 
 - **A copy per account.** An instance is a copy of the installed `Claude.app` with its own bundle identifier
-  (`com.anthropic.claudefordesktop.doppel.<slug>`), display name and icon, placed in `/Applications`.
+  (`com.anthropic.claudefordesktop.doppel.<slug>`), display name and icon, placed in `/Applications` (or `~/Applications` if you cannot write to `/Applications`).
 - **`--user-data-dir`.** Electron keeps all its data in one folder. The instance starts Claude with
   `--user-data-dir=~/Library/Application Support/Claude-<slug>`, so each account has its own login, chats and
   settings. The folder name and bundle id never change after creation, even if you rename the instance.
@@ -338,8 +363,8 @@ More detail, with diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The in
 | An instance will not open after Claude updated        | Run `doppel doctor`. Then `doppel rebuild <instance>` (or **Update** in the app).                                                                                                           |
 | "Doppel Local Signing" is untrusted or missing        | Settings > Signing > **Set up signing**, or `doppel signing setup`. macOS asks for your password once.                                                                                      |
 | The certificate is expiring                           | `doppel signing setup --renew`. A new certificate has a new identity, so macOS asks again for the privacy permissions of your instances.                                                   |
-| macOS says the Doppel app is from an unidentified developer | The release is not notarized yet. Open it with right-click > **Open**, or **System Settings > Privacy & Security > Open Anyway**.                                                    |
-| `doppel: command not found`                           | Install the command from Settings > Terminal command and add `~/.local/bin` to your `PATH` (see [Install](#3-install-the-doppel-command-in-the-terminal)).                                   |
+| macOS says the Doppel app is from an unidentified developer | The release is not notarized yet. Use the one-line installer, or go to **System Settings > Privacy & Security > Open Anyway**, or run `xattr -dr com.apple.quarantine "/Applications/Doppel for Claude.app"`.                                                    |
+| `doppel: command not found`                           | Install the command from Settings > Terminal command and add `~/.local/bin` to your `PATH` (see [Install](#4-install-the-doppel-command-in-the-terminal)).                                   |
 | `Claude Desktop is not installed` (exit code 3)       | Install it from [claude.ai/download](https://claude.ai/download), or set its location: `doppel settings set base-app-path /path/to/Claude.app`.                                            |
 | A Keychain prompt appears                             | Choose **Always Allow** so it is not repeated.                                                                                                                                              |
 

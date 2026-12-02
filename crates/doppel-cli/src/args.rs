@@ -26,15 +26,10 @@ pub struct Cli {
 /// Options shared by every command. Most of them exist for tests and power users.
 #[derive(Debug, Clone, Args)]
 pub struct GlobalArgs {
-    /// Folder that receives the instance apps.
-    #[arg(
-        long,
-        global = true,
-        env = "DOPPEL_APPS_DIR",
-        value_name = "DIR",
-        default_value = "/Applications"
-    )]
-    pub apps_dir: PathBuf,
+    /// Folder that receives the instance apps (default: /Applications, or ~/Applications when you cannot write to
+    /// /Applications).
+    #[arg(long, global = true, env = "DOPPEL_APPS_DIR", value_name = "DIR")]
+    pub apps_dir: Option<PathBuf>,
 
     /// Folder that holds the data directories of instances (default: the per-user application data folder).
     #[arg(long, global = true, env = "DOPPEL_DATA_ROOT", value_name = "DIR")]
@@ -80,13 +75,17 @@ impl GlobalArgs {
     pub fn options(&self) -> Options {
         Options {
             home: None,
-            apps_dir: self.apps_dir.clone(),
+            apps_dir: self
+                .apps_dir
+                .clone()
+                .unwrap_or_else(crate::context::default_apps_dir),
             data_root: self.data_root.clone(),
             launcher: self.launcher.clone(),
             register: !self.no_register,
             amfi_smoke: !self.no_amfi_smoke,
             dry_run: self.dry_run,
             trash_dir: self.trash_dir.clone(),
+            notifications: true,
         }
     }
 }

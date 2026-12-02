@@ -22,9 +22,23 @@ pub fn shorten(text: &str, max: usize) -> String {
     out
 }
 
-/// Shows a notification. Does nothing (and reports nothing) outside macOS or if `osascript` fails.
+/// Whether notifications are switched off for tests: always in this crate's own unit tests, and in any process
+/// that has `DOPPEL_TEST_NO_UI` set to something other than "" or "0" (the same convention as the launcher's dialog
+/// guard; the integration tests set it on the processes they start, and CI sets it for the whole job). Tests of a
+/// crate that uses this one as a dependency use `Context::quiet` instead. Nothing sets it for `cargo run`, so a
+/// development run shows real notifications.
+fn suppressed() -> bool {
+    cfg!(test) || ui_disabled(std::env::var_os("DOPPEL_TEST_NO_UI").as_deref())
+}
+
+fn ui_disabled(value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_some_and(|v| !v.is_empty() && v != "0")
+}
+
+/// Shows a notification. Does nothing (and reports nothing) outside macOS, under the test guard (see
+/// [`suppressed`]) or if `osascript` fails.
 pub fn post(title: &str, message: &str) {
-    if !cfg!(target_os = "macos") {
+    if !cfg!(target_os = "macos") || suppressed() {
         return;
     }
     let mut command = Command::new("/usr/bin/osascript");
@@ -49,6 +63,23 @@ mod tests {
         assert_eq!(shorten("short", 10), "short");
         assert_eq!(shorten("abcdefghij", 5), "abcd…");
         assert_eq!(shorten("a\n  b\tc", 10), "a b c");
+    }
+
+    #[test]
+    fn the_test_guard_follows_the_env_convention() {
+        use std::ffi::OsStr;
+        assert!(!ui_disabled(None));
+        assert!(!ui_disabled(Some(OsStr::new(""))));
+        assert!(!ui_disabled(Some(OsStr::new("0"))));
+        assert!(ui_disabled(Some(OsStr::new("1"))));
+        assert!(ui_disabled(Some(OsStr::new("yes"))));
+    }
+
+    #[test]
+    fn posting_is_a_no_op_in_tests() {
+        // `cfg!(test)` makes this crate's own tests quiet; if it did not, this would put a notification on screen.
+        assert!(suppressed());
+        post("Doppel for Claude", "This must never be shown.");
     }
 
     #[test]

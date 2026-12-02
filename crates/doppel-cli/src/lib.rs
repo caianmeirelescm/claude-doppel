@@ -21,7 +21,7 @@ pub mod ops;
 pub mod render;
 pub mod run;
 
-pub use context::{Context, Options, PlatformFactory};
+pub use context::{Context, Options, PlatformFactory, choose_apps_dir, default_apps_dir};
 pub use error::{
     BASE_MISSING_MESSAGE, CliError, EXIT_BASE_MISSING, EXIT_FAILURE, EXIT_USAGE, Result,
 };

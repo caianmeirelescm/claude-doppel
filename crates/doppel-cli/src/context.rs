@@ -19,12 +19,67 @@ pub type PlatformFactory = Arc<dyn Fn(&Path) -> Result<Box<dyn Platform>> + Send
 /// Environment variable that makes the instance launcher skip its update prompt for one launch.
 pub const SKIP_UPDATE_CHECK_ENV: &str = "DOPPEL_SKIP_UPDATE_CHECK";
 
+/// The system-wide apps folder, the first choice for new instance apps.
+pub const SYSTEM_APPS_DIR: &str = "/Applications";
+
+/// Picks the default folder for new instance apps: `system` when the current user can write to it, otherwise
+/// `user` (the per-user apps folder, created when missing) so a Mac where `/Applications` is not writable (a
+/// standard account) still works. Falls back to `system` when there is no `user` folder to offer, or it cannot
+/// be created, so the error the user sees names the usual folder.
+///
+/// Both folders are parameters so tests can use temporary ones; [`default_apps_dir`] passes the real ones.
+#[must_use]
+pub fn choose_apps_dir(system: &Path, user: Option<&Path>) -> PathBuf {
+    if is_writable_dir(system) {
+        return system.to_path_buf();
+    }
+    match user {
+        Some(user) if is_writable_dir(user) || std::fs::create_dir_all(user).is_ok() => {
+            user.to_path_buf()
+        }
+        _ => system.to_path_buf(),
+    }
+}
+
+/// The default folder for new instance apps on this machine: `/Applications` if writable, else `~/Applications`
+/// (same rule as `install.sh`). Anything the user configured (`--apps-dir`, `DOPPEL_APPS_DIR`) wins over this.
+#[must_use]
+pub fn default_apps_dir() -> PathBuf {
+    let user = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute())
+        .map(|home| home.join("Applications"));
+    choose_apps_dir(Path::new(SYSTEM_APPS_DIR), user.as_deref())
+}
+
+/// Whether `dir` is a directory the current user can create entries in (checked with `access(2)`, so group
+/// membership and ACL-free permissions are honored; nothing is written).
+fn is_writable_dir(dir: &Path) -> bool {
+    if !dir.is_dir() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let Ok(c_path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
+            return false;
+        };
+        // SAFETY: `c_path` is a valid NUL-terminated string that outlives the call.
+        unsafe { libc::access(c_path.as_ptr(), libc::W_OK) == 0 }
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::metadata(dir).is_ok_and(|m| !m.permissions().readonly())
+    }
+}
+
 /// The global settings of a run: the global flags and environment variables of the command line.
 #[derive(Debug, Clone)]
 pub struct Options {
     /// Folder that holds the store; `None` uses `DOPPEL_HOME` or the default location.
     pub home: Option<PathBuf>,
-    /// Folder that receives the instance apps. Default `/Applications`.
+    /// Folder that receives the instance apps. Default: [`default_apps_dir`] (`/Applications`, or
+    /// `~/Applications` when `/Applications` is not writable).
     pub apps_dir: PathBuf,
     /// Folder that holds the data directories of instances; `None` uses the platform default
     /// (`~/Library/Application Support`).
@@ -39,19 +94,23 @@ pub struct Options {
     pub dry_run: bool,
     /// Move trashed apps into this folder instead of the Trash (tests).
     pub trash_dir: Option<PathBuf>,
+    /// Post desktop notifications (default). `false` keeps a run silent: tests of a crate that uses this one as a
+    /// dependency (`cfg!(test)` does not reach across crates) turn it off.
+    pub notifications: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
         Self {
             home: None,
-            apps_dir: PathBuf::from("/Applications"),
+            apps_dir: default_apps_dir(),
             data_root: None,
             launcher: None,
             register: true,
             amfi_smoke: true,
             dry_run: false,
             trash_dir: None,
+            notifications: true,
         }
     }
 }
@@ -66,6 +125,8 @@ pub struct Context {
     pub data_root: PathBuf,
     /// Print opening, quitting and notifications instead of doing them.
     pub dry_run: bool,
+    /// Whether [`Context::notify`] may post a real desktop notification (see [`Context::quiet`]).
+    pub notifications: bool,
     platform: Box<dyn Platform>,
     factory: PlatformFactory,
 }
@@ -77,6 +138,7 @@ impl std::fmt::Debug for Context {
             .field("apps_dir", &self.apps_dir)
             .field("data_root", &self.data_root)
             .field("dry_run", &self.dry_run)
+            .field("notifications", &self.notifications)
             .finish_non_exhaustive()
     }
 }
@@ -96,6 +158,7 @@ impl Context {
             apps_dir,
             data_root,
             dry_run: false,
+            notifications: true,
             platform,
             factory,
         })
@@ -122,7 +185,16 @@ impl Context {
         };
         let mut context = Self::new(store, apps_dir, data_root, factory)?;
         context.dry_run = options.dry_run;
+        context.notifications = options.notifications;
         Ok(context)
+    }
+
+    /// This context with desktop notifications switched off: [`Context::notify`] then does nothing. For tests that
+    /// build a context of their own in a crate that depends on this one.
+    #[must_use]
+    pub fn quiet(mut self) -> Self {
+        self.notifications = false;
+        self
     }
 
     /// The backend that builds into [`Context::apps_dir`].
@@ -220,8 +292,97 @@ impl Context {
     pub fn notify(&self, title: &str, message: &str) {
         if self.dry_run {
             println!("dry-run: notify {title}: {message}");
-        } else {
+        } else if self.notifications {
             notify::post(title, message);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_writable_system_folder_wins() {
+        let dir = tempfile::tempdir().unwrap();
+        let system = dir.path().join("system");
+        let user = dir.path().join("home/Applications");
+        std::fs::create_dir_all(&system).unwrap();
+        assert_eq!(choose_apps_dir(&system, Some(&user)), system);
+        assert!(
+            !user.exists(),
+            "the per-user folder is not created when it is not needed"
+        );
+    }
+
+    #[test]
+    fn a_missing_system_folder_falls_back_to_the_user_folder_and_creates_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let system = dir.path().join("no-such-system-folder");
+        let user = dir.path().join("home/Applications");
+        assert_eq!(choose_apps_dir(&system, Some(&user)), user);
+        assert!(user.is_dir());
+        // A second call finds the folder it created.
+        assert_eq!(choose_apps_dir(&system, Some(&user)), user);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_read_only_system_folder_falls_back_to_the_user_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let system = dir.path().join("system");
+        let user = dir.path().join("home/Applications");
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::set_permissions(&system, std::fs::Permissions::from_mode(0o555)).unwrap();
+        // The superuser can write anywhere, so there is nothing to fall back from.
+        let expected = if is_writable_dir(&system) {
+            &system
+        } else {
+            &user
+        };
+        let chosen = choose_apps_dir(&system, Some(&user));
+        // Restore the permissions so the temporary folder can be removed.
+        std::fs::set_permissions(&system, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(&chosen, expected);
+    }
+
+    #[test]
+    fn an_existing_user_folder_is_used_as_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let system = dir.path().join("none");
+        let user = dir.path().join("Applications");
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(user.join("keep.txt"), "x").unwrap();
+        assert_eq!(choose_apps_dir(&system, Some(&user)), user);
+        assert!(user.join("keep.txt").is_file());
+    }
+
+    #[test]
+    fn with_no_usable_folder_the_system_folder_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let system = dir.path().join("none");
+        assert_eq!(choose_apps_dir(&system, None), system);
+        // A user "folder" that cannot be created (its parent is a file).
+        let file = dir.path().join("file");
+        std::fs::write(&file, "x").unwrap();
+        assert_eq!(
+            choose_apps_dir(&system, Some(&file.join("Applications"))),
+            system
+        );
+    }
+
+    #[test]
+    fn a_file_is_not_a_writable_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("f");
+        std::fs::write(&file, "x").unwrap();
+        assert!(!is_writable_dir(&file));
+        assert!(is_writable_dir(dir.path()));
+    }
+
+    #[test]
+    fn options_are_noisy_by_default_and_can_be_quiet() {
+        assert!(Options::default().notifications);
     }
 }

@@ -158,6 +158,7 @@ impl Env {
             )
             .env("DOPPEL_TRASH_DIR", &self.trash)
             .env("DOPPEL_DRY_RUN", "1")
+            .env("DOPPEL_TEST_NO_UI", "1")
             .stdin(Stdio::null());
         command
     }

@@ -684,6 +684,18 @@ mod tests {
     }
 
     #[test]
+    fn test_contexts_never_post_desktop_notifications() {
+        // `cfg!(test)` in doppel-cli does not reach this crate, so every context the tests open must be quiet:
+        // a rebuild or delete here would otherwise run `osascript` on the screen of whoever runs the tests.
+        let env = Env::new();
+        assert!(!env.ctx().notifications);
+        assert!(
+            !env.ctx().dry_run,
+            "quiet, not dry-run: the real code paths still run"
+        );
+    }
+
+    #[test]
     fn status_without_claude_asks_for_the_welcome_screen() {
         let env = Env::with_base(None);
         let status = status(&env.ctx()).unwrap();
