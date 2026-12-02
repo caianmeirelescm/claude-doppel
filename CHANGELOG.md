@@ -38,6 +38,15 @@ First public version (0.1.0), macOS only.
 - Documentation: README, contributing guide, security policy, architecture and porting notes, signing notes, issue
   and pull request templates.
 
+### Fixed
+
+- A new instance never takes over a data folder that already exists on disk, in any letter case (a hand-made
+  copy's profile that is not registered), and the delete and adopt guards compare folders by identity, so the
+  official profile cannot be reached through another spelling or a symlink.
+- A build replaces an existing app at its target name only when it is the instance's own app (or, for an adoption,
+  the selected copy), never an unrelated Claude copy; two processes can no longer build the same instance at once
+  (the second one stops with a clear message), and staging folders are unique per build.
+
 ### Known limitations
 
 - Cowork inside instances has not been verified end to end.

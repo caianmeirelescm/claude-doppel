@@ -27,13 +27,13 @@ pub mod discover;
 pub mod guard;
 pub mod icon;
 pub mod local_cert;
+mod lock;
 pub mod process;
 pub mod register;
 pub mod sign;
 pub mod swap;
 pub mod verify;
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -75,6 +75,10 @@ pub struct MacConfig {
     /// which is what the app uses. Tests point it at a temporary keychain, so that nothing of the user's is
     /// touched: identities are then looked up there only and `codesign` gets `--keychain`.
     pub signing_keychain: Option<PathBuf>,
+    /// Folder that holds the per-instance build locks (`locks/<instance-id>.lock`). `None` uses `locks` inside
+    /// the Doppel home (`$DOPPEL_HOME` or the default), next to the store, so every process that builds for the
+    /// same store shares the same locks.
+    pub lock_dir: Option<PathBuf>,
     /// Whether [`Platform::setup_local_signing`] adds the user-domain trust. Always on, except in tests that
     /// must leave the user's trust settings alone.
     pub trust_local_certificate: bool,
@@ -93,6 +97,7 @@ impl Default for MacConfig {
                 .filter(|home| home.is_absolute()),
             amfi_smoke: false,
             signing_keychain: None,
+            lock_dir: None,
             trust_local_certificate: true,
         }
     }
@@ -183,6 +188,13 @@ impl MacPlatform {
         self
     }
 
+    /// Sets the folder that holds the per-instance build locks (default: `locks` in the Doppel home).
+    #[must_use]
+    pub fn lock_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.config.lock_dir = Some(dir.into());
+        self
+    }
+
     /// Turns the user-domain trust step of [`Platform::setup_local_signing`] on or off (on by default).
     #[must_use]
     pub fn trust_local_certificate(mut self, on: bool) -> Self {
@@ -221,6 +233,14 @@ impl MacPlatform {
     #[must_use]
     pub fn app_path_for(&self, name: &str) -> PathBuf {
         build::final_path(&self.config.dest_dir, name)
+    }
+
+    /// The folder of the build locks, see [`MacConfig::lock_dir`].
+    pub fn lock_dir_path(&self) -> Result<PathBuf> {
+        match &self.config.lock_dir {
+            Some(dir) => Ok(dir.clone()),
+            None => Ok(doppel_core::doppel_home()?.join(lock::LOCK_DIR_NAME)),
+        }
     }
 
     /// Finds the compiled launcher.
@@ -338,25 +358,13 @@ impl Platform for MacPlatform {
     }
 }
 
-/// Removes the leftovers of an interrupted build in `dest` (hidden `*.doppel-tmp.app` folders).
+/// Removes the leftovers of interrupted builds in `dest` (hidden `*.doppel-tmp.app` folders), except those of a
+/// build that is running right now: every build holds a lock in `lock_dir` (see [`MacConfig::lock_dir`]) and its
+/// staging folder is left alone while that lock is held.
 ///
-/// Returns how many were removed. A build already does this for its own name; this is for housekeeping.
-pub fn clean_leftovers(dest: &Path) -> Result<usize> {
-    let mut removed = 0;
-    let entries = match fs::read_dir(dest) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
-        Err(e) => return Err(Error::io(dest, e)),
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with('.') && name.ends_with(".doppel-tmp.app") {
-            fs::remove_dir_all(entry.path()).map_err(|e| Error::io(entry.path(), e))?;
-            removed += 1;
-        }
-    }
-    Ok(removed)
+/// Returns how many were removed. A build already cleans up its own instance's leftovers; this is housekeeping.
+pub fn clean_leftovers(dest: &Path, lock_dir: &Path) -> Result<usize> {
+    build::clean_leftovers(dest, lock_dir)
 }
 
 #[cfg(test)]
@@ -412,12 +420,57 @@ mod tests {
     }
 
     #[test]
-    fn leftovers_are_cleaned_but_apps_are_not() {
+    fn leftovers_are_cleaned_but_apps_and_running_builds_are_not() {
+        use doppel_core::{IconSpec, NewInstance, Placement, Store};
+        use std::fs;
+
         let dir = tempfile::tempdir().unwrap();
-        fs::create_dir_all(dir.path().join(".A.doppel-tmp.app/Contents")).unwrap();
-        fs::create_dir_all(dir.path().join("A.app/Contents")).unwrap();
-        assert_eq!(clean_leftovers(dir.path()).unwrap(), 1);
-        assert!(dir.path().join("A.app").exists());
-        assert_eq!(clean_leftovers(&dir.path().join("missing")).unwrap(), 0);
+        let apps = dir.path().join("apps");
+        let locks = dir.path().join("locks");
+        let store = Store::in_dir(dir.path().join("store"));
+        let new = |name: &str| {
+            store
+                .add(NewInstance {
+                    name: name.to_owned(),
+                    icon: IconSpec::default(),
+                    update_check: None,
+                    claude_config_dir: None,
+                    placement: Placement::Derived {
+                        app_path: apps.join(format!("{name}.app")),
+                        data_root: dir.path().join("data"),
+                    },
+                })
+                .unwrap()
+        };
+        let (busy, idle) = (new("Busy"), new("Idle"));
+        let key = |i: &Instance| i.id.simple().to_string();
+        let staging = |i: &Instance, pid: u32| {
+            apps.join(format!(".{}.{}.{pid}.doppel-tmp.app", i.name, key(i)))
+        };
+        for leftover in [
+            staging(&busy, 1),
+            staging(&idle, 2),
+            apps.join(".Old.doppel-tmp.app"),
+        ] {
+            fs::create_dir_all(leftover.join("Contents")).unwrap();
+        }
+        fs::create_dir_all(apps.join("Idle.app/Contents")).unwrap();
+
+        // A build of "Busy" is running: its staging folder stays, everything dead goes.
+        let running = lock::acquire(&locks, &busy).unwrap();
+        assert_eq!(clean_leftovers(&apps, &locks).unwrap(), 2);
+        assert!(staging(&busy, 1).exists());
+        assert!(!staging(&idle, 2).exists());
+        assert!(!apps.join(".Old.doppel-tmp.app").exists());
+        assert!(apps.join("Idle.app").exists());
+
+        // When it is over, the next housekeeping removes it too.
+        drop(running);
+        assert_eq!(clean_leftovers(&apps, &locks).unwrap(), 1);
+        assert!(!staging(&busy, 1).exists());
+        assert_eq!(
+            clean_leftovers(&dir.path().join("missing"), &locks).unwrap(),
+            0
+        );
     }
 }

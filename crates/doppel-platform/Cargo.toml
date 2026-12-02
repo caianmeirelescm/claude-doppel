@@ -13,6 +13,7 @@ doppel-core.workspace = true
 # Everything the macOS backend needs. Windows and Linux builds do not compile any of it.
 [target.'cfg(target_os = "macos")'.dependencies]
 doppel-icons.workspace = true
+fs4 = "1.1.0"
 libc = "0.2.191"
 p12 = "0.6.3"
 plist = "1.8.0"

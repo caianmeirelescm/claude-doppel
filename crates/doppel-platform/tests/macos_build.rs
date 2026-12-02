@@ -103,6 +103,7 @@ impl Env {
             .register(false)
             .data_root(&data_root)
             .home(root.join("fake-home"))
+            .lock_dir(home.join("locks"))
             .amfi_smoke(true)
             .trasher(Arc::new(MoveToDir(trash.clone())));
 
@@ -141,6 +142,7 @@ impl Env {
             base: None,
             signing: SigningChoice::Identity(test_identity()),
             quit_if_running: false,
+            adoption_source: None,
         }
     }
 
@@ -287,6 +289,10 @@ fn builds_a_signed_instance_from_the_official_app() {
     assert_eq!(
         bundle::string(&info, "DoppelDataDir"),
         env.instance.data_dir.to_str()
+    );
+    assert!(
+        !info.contains_key("DoppelClaudeConfigDir"),
+        "an instance without a config dir gets no DoppelClaudeConfigDir"
     );
     assert_eq!(bundle::string(&info, "CFBundleExecutable"), Some("Claude"));
 
@@ -460,4 +466,75 @@ fn an_ad_hoc_build_works_and_warns() {
         outcome.warnings
     );
     assert_verifies(&outcome.app_path);
+}
+
+/// Writes a hand-made Claude copy (a bundle id in the Claude family, no `DoppelInstanceId`) at `app`.
+fn plant_legacy_copy(app: &Path) {
+    fs::create_dir_all(app.join("Contents")).unwrap();
+    let mut dict = plist::Dictionary::new();
+    dict.insert(
+        "CFBundleIdentifier".into(),
+        "com.anthropic.claudefordesktop.legacycopy".into(),
+    );
+    plist::Value::Dictionary(dict)
+        .to_file_xml(app.join("Contents/Info.plist"))
+        .unwrap();
+    fs::write(app.join("Contents/marker"), "legacy").unwrap();
+}
+
+#[test]
+#[ignore = "builds real instances from /Applications/Claude.app and signs them"]
+fn a_build_only_replaces_the_instances_own_app_or_the_adoption_source() {
+    let env = Env::new();
+    let app = env.app();
+    let marker = app.join("Contents/marker");
+    // The instance was renamed: it is registered at another file name than the one it now builds to.
+    let mut instance = env.instance.clone();
+    instance.app_path = env.dest.join("Previous Name.app");
+    let build = |instance: &Instance, options: &BuildOptions| {
+        env.platform.build(instance, options, &mut |_| {})
+    };
+
+    // An unregistered Claude copy sits at the file name the instance builds to: refused, untouched, nothing staged.
+    plant_legacy_copy(&app);
+    let message = build(&instance, &env.options())
+        .expect_err("must not replace a foreign copy")
+        .to_string();
+    assert!(message.contains("refusing to replace"), "{message}");
+    assert_eq!(fs::read_to_string(&marker).unwrap(), "legacy");
+    assert_eq!(leftovers(&env.dest), Vec::<String>::new());
+    assert!(!env.trash.exists());
+
+    // The same copy named as the adoption source may be replaced, and the config dir lands in the plist.
+    instance.claude_config_dir = Some(env.root.join("claude-config"));
+    let adopt = BuildOptions {
+        adoption_source: Some(app.clone()),
+        ..env.options()
+    };
+    build(&instance, &adopt).expect("adoption replaces its source");
+    assert!(!marker.exists());
+    assert_verifies(&app);
+    let info = bundle::read_info(&app).unwrap();
+    assert_eq!(
+        bundle::string(&info, "DoppelClaudeConfigDir"),
+        instance.claude_config_dir.as_deref().and_then(Path::to_str)
+    );
+
+    // Its own previous build is replaceable (by its instance id); the key goes away with the config dir.
+    instance.claude_config_dir = None;
+    build(&instance, &env.options()).expect("a rebuild replaces the instance's own app");
+    let mut info = bundle::read_info(&app).unwrap();
+    assert!(!info.contains_key("DoppelClaudeConfigDir"));
+
+    // Once another instance's id is in the plist, the app is not this instance's any more.
+    info.insert(
+        "DoppelInstanceId".into(),
+        "00000000-0000-0000-0000-000000000000".into(),
+    );
+    bundle::write_info(&app, info).unwrap();
+    let message = build(&instance, &env.options())
+        .expect_err("another instance's app")
+        .to_string();
+    assert!(message.contains("refusing to replace"), "{message}");
+    assert_eq!(leftovers(&env.dest), Vec::<String>::new());
 }

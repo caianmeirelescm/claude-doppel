@@ -13,6 +13,9 @@ pub const OFFICIAL_BUNDLE_ID: &str = "com.anthropic.claudefordesktop";
 pub const KEY_INSTANCE_ID: &str = "DoppelInstanceId";
 /// Info.plist key the launcher reads as a fallback data dir.
 pub const KEY_DATA_DIR: &str = "DoppelDataDir";
+/// Info.plist key with the instance's `CLAUDE_CONFIG_DIR`; the launcher reads it only as a fallback when the
+/// store is unreadable.
+pub const KEY_CLAUDE_CONFIG_DIR: &str = "DoppelClaudeConfigDir";
 const KEY_BUNDLE_ID: &str = "CFBundleIdentifier";
 const KEY_DISPLAY_NAME: &str = "CFBundleDisplayName";
 const KEY_ICON_NAME: &str = "CFBundleIconName";
@@ -71,6 +74,8 @@ pub struct InstanceKeys<'a> {
     pub instance_id: &'a str,
     /// `DoppelDataDir`: absolute `--user-data-dir` of the instance.
     pub data_dir: &'a str,
+    /// `DoppelClaudeConfigDir`: absolute `CLAUDE_CONFIG_DIR` of the instance; the key is removed when `None`.
+    pub claude_config_dir: Option<&'a str>,
 }
 
 /// Edits an Info.plist in place for an instance.
@@ -89,6 +94,14 @@ pub fn apply_instance_keys(dict: &mut Dictionary, keys: &InstanceKeys<'_>) {
         Value::String(keys.instance_id.into()),
     );
     dict.insert(KEY_DATA_DIR.into(), Value::String(keys.data_dir.into()));
+    match keys.claude_config_dir {
+        Some(dir) => {
+            dict.insert(KEY_CLAUDE_CONFIG_DIR.into(), Value::String(dir.into()));
+        }
+        None => {
+            dict.remove(KEY_CLAUDE_CONFIG_DIR);
+        }
+    }
 }
 
 /// The icon file named by `CFBundleIconFile`, with the `.icns` extension added when missing.
@@ -178,7 +191,30 @@ mod tests {
             display_name: "Work",
             instance_id: "5b9f7f0e-2f0c-4a53-9d3b-0d6a1f0c1111",
             data_dir: "/data/Claude-work",
+            claude_config_dir: None,
         }
+    }
+
+    #[test]
+    fn the_claude_config_dir_key_follows_the_instance() {
+        let mut dict = fixture();
+        apply_instance_keys(&mut dict, &keys());
+        assert!(!dict.contains_key(KEY_CLAUDE_CONFIG_DIR));
+
+        let with_dir = InstanceKeys {
+            claude_config_dir: Some("/home/x/.claude-work"),
+            ..keys()
+        };
+        apply_instance_keys(&mut dict, &with_dir);
+        assert_eq!(
+            string(&dict, KEY_CLAUDE_CONFIG_DIR),
+            Some("/home/x/.claude-work")
+        );
+        assert_eq!(KEY_CLAUDE_CONFIG_DIR, "DoppelClaudeConfigDir");
+
+        // Clearing it on a rebuild removes the key again.
+        apply_instance_keys(&mut dict, &keys());
+        assert!(!dict.contains_key(KEY_CLAUDE_CONFIG_DIR));
     }
 
     #[test]

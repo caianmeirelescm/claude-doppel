@@ -283,7 +283,9 @@ impl Store {
     ///
     /// Enforces the maximum number of instances ([`Error::MaxInstancesReached`]) and uniqueness of
     /// the name (case-insensitive) and the slug. For [`Placement::Derived`] the slug is generated
-    /// from the name (`work`, then `work-2`, …).
+    /// from the name (`work`, then `work-2`, …) and skips every slug whose data directory already exists on disk
+    /// (whatever its letter case), so a new instance never lands on a profile that is not in the store, such as a
+    /// hand-made copy of Claude.
     pub fn add(&self, new: NewInstance) -> Result<Instance> {
         self.modify(|data| {
             let name = validate_name(&new.name)?;
@@ -306,7 +308,7 @@ impl Store {
                             i.slug == candidate
                                 || i.bundle_id.eq_ignore_ascii_case(&bundle_id)
                                 || same_path_ignoring_case(&i.data_dir, &data_dir)
-                        })
+                        }) || exists_on_disk_ignoring_case(&data_dir)
                     });
                     let bundle_id = bundle_id_for(&slug);
                     let data_dir = data_dir_for(&data_root, &slug);
@@ -507,6 +509,23 @@ fn ensure_name_free(instances: &[Instance], name: &str, except: Option<Uuid>) ->
 
 fn same_path_ignoring_case(a: &Path, b: &Path) -> bool {
     a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+}
+
+/// Whether something already sits at `path`, or in its folder under a name that differs only in letter case
+/// (the same folder on a case-insensitive volume such as the default APFS). Dangling symlinks count.
+fn exists_on_disk_ignoring_case(path: &Path) -> bool {
+    if path.symlink_metadata().is_ok() {
+        return true;
+    }
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return false;
+    };
+    let wanted = name.to_string_lossy().to_lowercase();
+    fs::read_dir(parent).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|entry| entry.file_name().to_string_lossy().to_lowercase() == wanted)
+    })
 }
 
 /// Writes `bytes` to `path` atomically: temp file in the same directory, flushed to disk, then
@@ -861,6 +880,48 @@ mod tests {
         assert_eq!(c.slug, "cafe-3");
         assert_eq!(c.data_dir, Path::new("/support").join("Claude-cafe-3"));
         assert_eq!(c.bundle_id, "com.anthropic.claudefordesktop.doppel.cafe-3");
+    }
+
+    fn derived_in(name: &str, data_root: &Path) -> NewInstance {
+        NewInstance {
+            placement: Placement::Derived {
+                app_path: PathBuf::from("/apps").join(format!("{name}.app")),
+                data_root: data_root.to_path_buf(),
+            },
+            ..new_instance(name)
+        }
+    }
+
+    #[test]
+    fn a_derived_slug_never_reuses_a_profile_that_already_exists_on_disk() {
+        let (_dir, store) = temp_store();
+        let root = tempfile::tempdir().unwrap();
+        // A legacy copy that is not in the store already uses `Claude-Personal`; the new instance is called
+        // "Personal", whose slug-derived folder `Claude-personal` is the same folder on a case-insensitive volume.
+        fs::create_dir(root.path().join("Claude-Personal")).unwrap();
+        let made = store.add(derived_in("Personal", root.path())).unwrap();
+        assert_eq!(made.slug, "personal-2");
+        assert_eq!(made.data_dir, root.path().join("Claude-personal-2"));
+        assert!(!made.data_dir.exists());
+        // The next one skips both taken folders again.
+        fs::create_dir(&made.data_dir).unwrap();
+        let next = store.add(derived_in("PERSONAL!", root.path())).unwrap();
+        assert_eq!(next.slug, "personal-3");
+    }
+
+    #[test]
+    fn a_derived_slug_skips_an_exact_match_and_a_dangling_symlink_on_disk() {
+        let (_dir, store) = temp_store();
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir(root.path().join("Claude-work")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/nonexistent/x", root.path().join("Claude-work-2")).unwrap();
+        let made = store.add(derived_in("Work", root.path())).unwrap();
+        assert_eq!(
+            made.slug,
+            if cfg!(unix) { "work-3" } else { "work-2" },
+            "{made:?}"
+        );
     }
 
     #[test]

@@ -35,12 +35,25 @@ pub(crate) fn build_instance(
     instance: &Instance,
     progress: Progress<'_>,
 ) -> Result<(Instance, Vec<String>)> {
+    build_instance_from(ctx, platform, instance, None, progress)
+}
+
+/// Like [`build_instance`] for an adoption: `adoption_source` is the hand-made copy being adopted, the only
+/// other app (besides the instance's own previous build) the build may replace.
+pub(crate) fn build_instance_from(
+    ctx: &Context,
+    platform: &dyn Platform,
+    instance: &Instance,
+    adoption_source: Option<&Path>,
+    progress: Progress<'_>,
+) -> Result<(Instance, Vec<String>)> {
     let base = ctx.require_base()?;
     let settings = ctx.settings()?;
     let options = BuildOptions {
         base: Some(base),
         signing: settings.signing,
         quit_if_running: false,
+        adoption_source: adoption_source.map(Path::to_path_buf),
     };
     let outcome = platform.build(instance, &options, progress)?;
     let updated = ctx.store.update(instance.id, |i| {

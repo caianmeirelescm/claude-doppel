@@ -69,6 +69,14 @@ pub fn make_platform(
     if let Some(launcher) = resolve_launcher(options.launcher.as_deref()) {
         platform = platform.launcher_path(launcher);
     }
+    // Build locks live next to the store, so every process working on this store shares them.
+    let home = match &options.home {
+        Some(home) => Some(home.clone()),
+        None => doppel_core::doppel_home().ok(),
+    };
+    if let Some(home) = home {
+        platform = platform.lock_dir(home.join("locks"));
+    }
     if let Some(dir) = &options.trash_dir {
         platform = platform.trasher(Arc::new(MoveToDir(dir.clone())));
     }
