@@ -1052,6 +1052,8 @@ mod tests {
 
     #[test]
     fn edit_rebuilds_for_name_and_icon_but_not_for_store_only_changes() {
+        // Absolute on every platform (a bare `/cfg/work` gets a drive prefix on Windows).
+        let config_dir = std::env::temp_dir().join("doppel-test-cfg-work");
         let env = Env::new();
         made(&env, "Work");
 
@@ -1063,7 +1065,7 @@ mod tests {
             EditInstanceRequest {
                 update_check: Some(false),
                 claude_config_dir: ConfigDirChange::Set {
-                    path: "/cfg/work".into(),
+                    path: config_dir.display().to_string(),
                 },
                 ..EditInstanceRequest::default()
             },
@@ -1073,7 +1075,7 @@ mod tests {
         assert!(!store_only.instance.entry.update_check);
         assert_eq!(
             store_only.instance.entry.claude_config_dir.as_deref(),
-            Some(Path::new("/cfg/work"))
+            Some(config_dir.as_path())
         );
         assert_eq!(sink.names(), ["build-finished"]);
 
@@ -1130,6 +1132,8 @@ mod tests {
     }
 
     /// A hand-made copy of Claude: a wrapper script, `Claude-bin` and a bundle id below the official one.
+    /// Hand-made wrapper copies are a macOS thing; the fixture uses Unix paths, so it only runs on Unix.
+    #[cfg(unix)]
     fn legacy_copy(dir: &Path, file: &str, bundle_id: &str) -> PathBuf {
         let app = dir.join(file);
         write_plist(&app, &[("CFBundleIdentifier", bundle_id)]);
@@ -1147,6 +1151,7 @@ mod tests {
         app
     }
 
+    #[cfg(unix)]
     #[test]
     fn adopt_takes_over_a_copy_and_emits_progress_then_finished() {
         let env = Env::new();
@@ -1177,6 +1182,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn adopt_reports_what_is_wrong_with_the_app() {
         let env = Env::new();

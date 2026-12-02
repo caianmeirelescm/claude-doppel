@@ -452,7 +452,10 @@ mod tests {
 
     #[test]
     fn path_contains_matches_whole_entries() {
-        let path = OsStr::new("/usr/bin:/home/example/.local/bin:/bin");
+        // Built with the platform's own separator (`:` on Unix, `;` on Windows).
+        let joined =
+            std::env::join_paths(["/usr/bin", "/home/example/.local/bin", "/bin"]).unwrap();
+        let path = joined.as_os_str();
         assert!(path_contains(path, Path::new("/home/example/.local/bin")));
         assert!(!path_contains(path, Path::new("/home/example/.local")));
         assert!(!path_contains(path, Path::new("/home/example/.local/bin2")));
