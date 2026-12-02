@@ -28,6 +28,7 @@ use uuid::Uuid;
 
 use crate::error::{Error, Result};
 use crate::model::{Instance, NewInstance, Placement, Settings};
+use crate::paths;
 use crate::slug::{
     bundle_id_for, data_dir_for, slugify, unique_slug, validate_name, validate_slug,
 };
@@ -331,10 +332,13 @@ impl Store {
                     {
                         return Err(Error::DuplicateBundleId(bundle_id));
                     }
+                    // The very same profile reached through another spelling (a symlinked parent, a different letter
+                    // case) is still the same profile: two instances on it would share an account, and deleting
+                    // one with its data would trash the other's live profile.
                     if data
                         .instances
                         .iter()
-                        .any(|i| same_path_ignoring_case(&i.data_dir, &data_dir))
+                        .any(|i| paths::same_dir(&i.data_dir, &data_dir))
                     {
                         return Err(Error::DuplicateDataDir(data_dir));
                     }
@@ -1015,6 +1019,80 @@ mod tests {
             Err(Error::InvalidSlug(_))
         ));
         assert_eq!(store.list().unwrap().len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn adoption_refuses_a_profile_reached_through_a_symlinked_parent() {
+        let (dir, store) = temp_store();
+        let real = dir.path().join("real");
+        fs::create_dir_all(real.join("Claude-One")).unwrap();
+        let alias = dir.path().join("alias");
+        std::os::unix::fs::symlink(&real, &alias).unwrap();
+        let data_dir = |parent: &Path, leaf: &str| parent.join(leaf).to_string_lossy().into_owned();
+
+        store
+            .add(adopted(
+                "One",
+                "one",
+                "com.example.one",
+                &data_dir(&real, "Claude-One"),
+            ))
+            .unwrap();
+        // Another legacy app (own slug, own bundle id) whose wrapper reaches the same profile through the alias.
+        assert!(matches!(
+            store.add(adopted(
+                "Two",
+                "two",
+                "com.example.two",
+                &data_dir(&alias, "Claude-One")
+            )),
+            Err(Error::DuplicateDataDir(_))
+        ));
+        // Same alias plus another letter case.
+        assert!(matches!(
+            store.add(adopted(
+                "Two",
+                "two",
+                "com.example.two",
+                &data_dir(&alias, "claude-one")
+            )),
+            Err(Error::DuplicateDataDir(_))
+        ));
+        // A different profile behind the same alias is fine.
+        store
+            .add(adopted(
+                "Two",
+                "two",
+                "com.example.two",
+                &data_dir(&alias, "Claude-Two"),
+            ))
+            .unwrap();
+        assert_eq!(store.list().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn adoption_refuses_a_profile_in_another_letter_case_of_its_parent() {
+        let (dir, store) = temp_store();
+        let data_dir = |parent: &str| dir.path().join(parent).join("Claude-One");
+        let path_text = |path: PathBuf| path.to_string_lossy().into_owned();
+        store
+            .add(adopted(
+                "One",
+                "one",
+                "com.example.one",
+                &path_text(data_dir("Support")),
+            ))
+            .unwrap();
+        assert!(matches!(
+            store.add(adopted(
+                "Two",
+                "two",
+                "com.example.two",
+                &path_text(data_dir("SUPPORT"))
+            )),
+            Err(Error::DuplicateDataDir(_))
+        ));
     }
 
     // ---- update / remove ----

@@ -46,6 +46,11 @@ First public version (0.1.0), macOS only.
 - A build replaces an existing app at its target name only when it is the instance's own app (or, for an adoption,
   the selected copy), never an unrelated Claude copy; two processes can no longer build the same instance at once
   (the second one stops with a clear message), and staging folders are unique per build.
+- A rebuild never replaces a foreign app that now sits at the instance's registered path (it only replaces an app
+  carrying the instance's own id, or the copy being adopted); importing two hand-made copies that reach the same
+  profile through a symlink or another letter case is refused; and deleting an instance now takes the same lock as
+  a build, so it can no longer remove an app a rebuild is assembling (it stops with "already being built"), and a
+  build and its store update run under one lock.
 - Rebuilding or editing an instance now builds in the folder where its app already lives (an app adopted in
   `~/Applications` no longer gets a second copy in `/Applications`).
 - Changing only the badge of an instance no longer deletes its custom icon image.

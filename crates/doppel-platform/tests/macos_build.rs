@@ -143,6 +143,7 @@ impl Env {
             signing: SigningChoice::Identity(test_identity()),
             quit_if_running: false,
             adoption_source: None,
+            lock_held: false,
         }
     }
 
@@ -537,4 +538,22 @@ fn a_build_only_replaces_the_instances_own_app_or_the_adoption_source() {
         .to_string();
     assert!(message.contains("refusing to replace"), "{message}");
     assert_eq!(leftovers(&env.dest), Vec::<String>::new());
+
+    // An in-place rebuild (the registered path is the build target) whose app was moved away, with a foreign
+    // Claude copy now sitting at that path: the registered path proves nothing, so it is refused and untouched.
+    let trashed_before = fs::read_dir(&env.trash).map_or(0, Iterator::count);
+    fs::remove_dir_all(&app).unwrap();
+    plant_legacy_copy(&app);
+    instance.app_path = app.clone();
+    let message = build(&instance, &env.options())
+        .expect_err("a foreign app at the registered path")
+        .to_string();
+    assert!(message.contains("refusing to replace"), "{message}");
+    assert_eq!(fs::read_to_string(&marker).unwrap(), "legacy");
+    assert_eq!(leftovers(&env.dest), Vec::<String>::new());
+    assert_eq!(
+        fs::read_dir(&env.trash).map_or(0, Iterator::count),
+        trashed_before,
+        "nothing is moved to the Trash"
+    );
 }

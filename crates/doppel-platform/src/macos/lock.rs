@@ -3,7 +3,8 @@
 //! The GUI, the CLI and a launcher-spawned rebuild can all build the same instance at the same time, and the
 //! staging folder of a build sits next to the final app, so one process could clean up or swap the other's work.
 //! Every build therefore holds an exclusive `fs4` lock on `<lock dir>/<instance id>.lock` from the start of its
-//! validation to the end of the swap. A second builder does **not wait**: it fails at once with a clear
+//! validation to the end of the swap (and the caller's metadata update; see `Platform::lock_instance`, which a
+//! delete takes too, so it cannot remove an app that a rebuild is copying or signing). A second builder does **not wait**: it fails at once with a clear
 //! "already being built" error, because the first build is about to replace exactly what the second would build.
 //!
 //! The lock is released when the guard drops, or by the system when the process dies, so a crashed build never
@@ -13,7 +14,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 
-use doppel_core::{Error, Instance, Result};
+use doppel_core::{Error, Instance, InstanceLock, Result};
 use fs4::{FileExt, TryLockError};
 
 /// Folder (inside the Doppel home) that holds the lock files.
@@ -57,6 +58,8 @@ impl Drop for BuildLock {
         let _ = FileExt::unlock(&self.file);
     }
 }
+
+impl InstanceLock for BuildLock {}
 
 /// Takes the build lock of `instance`, or fails at once when another build of it is running.
 pub(super) fn acquire(dir: &Path, instance: &Instance) -> Result<BuildLock> {

@@ -136,6 +136,10 @@ pub struct BuildOptions {
     /// Set when the build adopts a hand-made copy: the app being adopted. Only this app (besides the instance's
     /// own previous build) may be replaced when the new app lands on an existing file name.
     pub adoption_source: Option<PathBuf>,
+    /// Set when the caller already holds [`Platform::lock_instance`] for this instance (and keeps it until it has
+    /// recorded the result). The build then does not take the lock itself, which would fail against its own
+    /// caller. Setting it without holding the lock removes the protection against a concurrent build or delete.
+    pub lock_held: bool,
 }
 
 /// What a successful [`Platform::build`] produced.
@@ -244,6 +248,15 @@ pub struct LocalSigningOutcome {
     pub status: LocalSigningStatus,
 }
 
+/// The exclusive, per-instance lock of [`Platform::lock_instance`]; released when dropped.
+pub trait InstanceLock: Send {}
+
+/// The lock of a backend that has nothing to serialize.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoLock;
+
+impl InstanceLock for NoLock {}
+
 /// An operating-system backend.
 ///
 /// Implementations must not touch the [`Store`](crate::Store): they only act on the machine and report
@@ -270,7 +283,20 @@ pub trait Platform: Send + Sync {
         progress: ProgressFn<'_>,
     ) -> Result<BuildOutcome>;
 
-    /// Removes the instance app and, unless `keep_data` is true, its data directory.
+    /// Takes the exclusive lock that serializes the operations that replace or remove what `instance` owns on
+    /// disk across processes (the GUI, the CLI, a launcher-spawned rebuild): a build, and a delete. It does not
+    /// wait: when another process holds it, this fails at once with a clear error ("already being built").
+    ///
+    /// Callers that also record the result in the [`Store`](crate::Store) take it around both steps and, for a
+    /// build, pass [`BuildOptions::lock_held`] so the build does not take it again. [`Platform::build`] takes the
+    /// lock itself when it is not set; [`Platform::delete`] never does. Backends with nothing to serialize
+    /// return a no-op guard (the default).
+    fn lock_instance(&self, _instance: &Instance) -> Result<Box<dyn InstanceLock>> {
+        Ok(Box::new(NoLock))
+    }
+
+    /// Removes the instance app and, unless `keep_data` is true, its data directory. The caller holds
+    /// [`Platform::lock_instance`].
     fn delete(&self, instance: &Instance, keep_data: bool) -> Result<()>;
 
     /// Whether the instance is currently running.

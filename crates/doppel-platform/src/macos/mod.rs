@@ -38,8 +38,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use doppel_core::{
-    BaseApp, BuildOptions, BuildOutcome, Error, Instance, InstanceStrategy, LocalSigningOutcome,
-    LocalSigningSetup, LocalSigningStatus, Platform, ProgressFn, Result, SigningIdentity, Version,
+    BaseApp, BuildOptions, BuildOutcome, Error, Instance, InstanceLock, InstanceStrategy,
+    LocalSigningOutcome, LocalSigningSetup, LocalSigningStatus, Platform, ProgressFn, Result,
+    SigningIdentity, Version,
 };
 
 pub use swap::{MoveToDir, SystemTrash, Trasher};
@@ -299,6 +300,10 @@ impl Platform for MacPlatform {
         progress: ProgressFn<'_>,
     ) -> Result<BuildOutcome> {
         build::build(self, instance, options, progress)
+    }
+
+    fn lock_instance(&self, instance: &Instance) -> Result<Box<dyn InstanceLock>> {
+        Ok(Box::new(lock::acquire(&self.lock_dir_path()?, instance)?))
     }
 
     fn delete(&self, instance: &Instance, keep_data: bool) -> Result<()> {

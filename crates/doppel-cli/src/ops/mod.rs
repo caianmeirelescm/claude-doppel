@@ -28,6 +28,9 @@ pub type Progress<'a> = &'a mut dyn FnMut(BuildStep);
 /// Builds `instance` with `platform` and records the result in the store: the app path, the version it was
 /// built from, and a cleared "skipped version". Returns the updated instance and the build warnings.
 ///
+/// The build and the store update happen under one per-instance lock ([`Platform::lock_instance`]), so a delete
+/// from another process cannot slip in between them; a second process fails fast ("already being built").
+///
 /// The official app must be installed ([`CliError::BaseMissing`] otherwise).
 pub(crate) fn build_instance(
     ctx: &Context,
@@ -50,11 +53,14 @@ pub(crate) fn build_instance_from(
     let base = ctx.require_base()?;
     let settings = ctx.settings()?;
     let base_path = base.path.clone();
+    // Held until the store knows the result; dropped last.
+    let _lock = platform.lock_instance(instance)?;
     let options = BuildOptions {
         base: Some(base),
         signing: settings.signing,
         quit_if_running: false,
         adoption_source: adoption_source.map(Path::to_path_buf),
+        lock_held: true,
     };
     let outcome = platform.build(instance, &options, progress)?;
     let updated = ctx.store.update(instance.id, |i| {
@@ -113,6 +119,42 @@ pub(crate) mod testing {
         pub fail_builds: bool,
         pub running_polls: usize,
         pub local_signing: Option<LocalSigningStatus>,
+        /// Ids of the instances whose per-instance lock is held (see `Platform::lock_instance`).
+        pub locked: Vec<uuid::Uuid>,
+        /// What the locks saw: `lock <name>` when taken and `unlock <name> ...` when released, with what the
+        /// store held for the instance at that moment (so a test can tell the store update ran under the lock).
+        pub lock_events: Vec<String>,
+        /// The `lock_held` option of every build.
+        pub builds_lock_held: Vec<bool>,
+        /// Reads the store when a lock is released.
+        pub probe: Option<Store>,
+    }
+
+    /// The fake per-instance lock: it only exists once per instance, like the real one.
+    struct FakeLock {
+        log: Arc<Mutex<Log>>,
+        id: uuid::Uuid,
+        name: String,
+    }
+
+    impl doppel_core::InstanceLock for FakeLock {}
+
+    impl Drop for FakeLock {
+        fn drop(&mut self) {
+            let mut log = self.log.lock().unwrap();
+            log.locked.retain(|id| *id != self.id);
+            let seen = match &log.probe {
+                Some(store) => match store.find(&self.id.to_string()) {
+                    Ok(i) => format!(
+                        "in_store=true built_from={:?}",
+                        i.built_from_version.map(|v| v.as_str().to_owned())
+                    ),
+                    Err(_) => "in_store=false".to_owned(),
+                },
+                None => String::new(),
+            };
+            log.lock_events.push(format!("unlock {} {seen}", self.name));
+        }
     }
 
     #[derive(Debug, Clone)]
@@ -146,6 +188,7 @@ pub(crate) mod testing {
         ) -> CoreResult<BuildOutcome> {
             let mut log = self.log.lock().unwrap();
             log.events.push(format!("build {}", instance.name));
+            log.builds_lock_held.push(options.lock_held);
             if log.fail_builds {
                 return Err(Error::Platform("build failed on purpose".into()));
             }
@@ -161,6 +204,25 @@ pub(crate) mod testing {
                 built_from_version: base.version,
                 warnings: vec!["fake warning".to_owned()],
             })
+        }
+        fn lock_instance(
+            &self,
+            instance: &Instance,
+        ) -> CoreResult<Box<dyn doppel_core::InstanceLock>> {
+            let mut log = self.log.lock().unwrap();
+            if log.locked.contains(&instance.id) {
+                return Err(Error::Platform(format!(
+                    "{} is already being built by another Doppel process",
+                    instance.name
+                )));
+            }
+            log.locked.push(instance.id);
+            log.lock_events.push(format!("lock {}", instance.name));
+            Ok(Box::new(FakeLock {
+                log: self.log.clone(),
+                id: instance.id,
+                name: instance.name.clone(),
+            }))
         }
         fn delete(&self, instance: &Instance, keep_data: bool) -> CoreResult<()> {
             self.log
@@ -276,6 +338,7 @@ pub(crate) mod testing {
                     }) as Box<dyn Platform>)
                 })
             };
+            log.lock().unwrap().probe = Some(Store::in_dir(root.join("home")));
             let ctx = Context::new(
                 Store::in_dir(root.join("home")),
                 apps,
@@ -311,7 +374,59 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
+    use super::testing::Env;
     use super::*;
+
+    #[test]
+    fn a_build_and_the_store_update_happen_under_one_lock() {
+        use super::create::{CreateRequest, create};
+        let env = Env::new();
+        create(
+            &env.ctx,
+            CreateRequest {
+                name: "Work".to_owned(),
+                icon: doppel_core::IconSpec::default(),
+                update_check: None,
+                claude_config_dir: None,
+                launch: false,
+            },
+            &mut |_| {},
+        )
+        .unwrap();
+        let log = env.log.lock().unwrap();
+        // The build was told the caller holds the lock (it must not take it again), and the lock was only
+        // released after the store had recorded the version the build produced.
+        assert_eq!(log.builds_lock_held, [true]);
+        assert_eq!(
+            log.lock_events,
+            [
+                "lock Work".to_owned(),
+                "unlock Work in_store=true built_from=Some(\"2.0.0\")".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn a_build_fails_fast_while_the_instance_is_locked() {
+        use super::create::{CreateRequest, create};
+        let env = Env::new();
+        let request = || CreateRequest {
+            name: "Work".to_owned(),
+            icon: doppel_core::IconSpec::default(),
+            update_check: None,
+            claude_config_dir: None,
+            launch: false,
+        };
+        create(&env.ctx, request(), &mut |_| {}).unwrap();
+        let work = env.ctx.store.find("work").unwrap();
+        let held = env.ctx.platform().lock_instance(&work).unwrap();
+        let err = build_instance(&env.ctx, env.ctx.platform(), &work, &mut |_| {})
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("already being built"), "{err}");
+        drop(held);
+        build_instance(&env.ctx, env.ctx.platform(), &work, &mut |_| {}).unwrap();
+    }
 
     #[test]
     fn paths_are_expanded_and_made_absolute() {
