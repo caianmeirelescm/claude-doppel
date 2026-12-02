@@ -167,6 +167,71 @@ check "DOPPEL_VERSION=1.0.0 works" run_install "$REL1" "$WORK/dest11" DOPPEL_VER
 check "DOPPEL_VERSION with no files is refused" refused run_install "$REL1" "$WORK/dest12" DOPPEL_VERSION=v9.9.9
 check "a malformed DOPPEL_VERSION is refused" refused run_install "$REL1" "$WORK/dest13" "DOPPEL_VERSION=v1.0.0/../x"
 
+# 11. The lock: the destination is locked while an installer runs.
+check "fresh install: the lock is released" test ! -e "$D1/.doppel-install.lock"
+D14="$WORK/dest14"
+mkdir -p "$D14/.doppel-install.lock"
+check "lock held by another installer is refused" refused run_install "$REL1" "$D14" DOPPEL_LOCK_WAIT=0
+check "lock held: nothing installed" test ! -e "$D14/$APP"
+check "lock held: the other installer's lock is left alone" test -d "$D14/.doppel-install.lock"
+check "lock held: no staging leftovers" test "$(ls -A "$D14")" = ".doppel-install.lock"
+check "a bad DOPPEL_LOCK_WAIT is refused" refused run_install "$REL1" "$WORK/dest14b" DOPPEL_LOCK_WAIT=soon
+D15="$WORK/dest15"
+mkdir -p "$D15/.doppel-install.lock"
+(sleep 2 && rmdir "$D15/.doppel-install.lock") &
+RELEASER=$!
+check "waits for the lock and installs once it is released" run_install "$REL1" "$D15" DOPPEL_LOCK_WAIT=15
+wait "$RELEASER" 2>/dev/null || true
+check "waited: app installed" test -d "$D15/$APP"
+check "waited: the lock is released" test ! -e "$D15/.doppel-install.lock"
+# A failure after the lock was taken (a foreign app) must release the lock too.
+check "failure after the lock: the lock is released" test "$(ls -A "$D4")" = "$APP"
+
+# 12. Two installers at the same time into an empty folder: one bundle, never one inside the other.
+D16="$WORK/dest16"
+mkdir -p "$D16"
+r1=0 r2=0
+run_install "$REL1" "$D16" DOPPEL_LOCK_WAIT=30 >"$WORK/concurrent1.log" 2>&1 &
+P1=$!
+run_install "$REL5" "$D16" DOPPEL_LOCK_WAIT=30 >"$WORK/concurrent2.log" 2>&1 &
+P2=$!
+wait "$P1" || r1=$?
+wait "$P2" || r2=$?
+check "concurrent installs: both finish without error" test "$r1$r2" = "00"
+check "concurrent installs: exactly one bundle in the folder" test "$(ls -A "$D16")" = "$APP"
+check "concurrent installs: no bundle nested inside the bundle" test ! -e "$D16/$APP/$APP"
+check "concurrent installs: signature is valid" codesign --verify --deep --strict "$D16/$APP"
+
+# 13. The target appears between the checks and the swap (a shim for `mv` creates it just before the real move).
+SHIM="$WORK/shim"
+mkdir -p "$SHIM"
+cat >"$SHIM/mv" <<'SHIMEOF'
+#!/bin/sh
+for a in "$@"; do
+  case "$a" in */.doppel-install.*/"Doppel for Claude.app") staged="$a" ;; esac
+done
+if [ -n "${staged:-}" ] && [ -n "${INTRUDER:-}" ] && [ ! -e "$INTRUDER" ]; then
+  mkdir -p "$INTRUDER/Contents/Resources"
+  printf 'intruder\n' >"$INTRUDER/Contents/Resources/marker.txt"
+fi
+exec /bin/mv "$@"
+SHIMEOF
+chmod +x "$SHIM/mv"
+D17="$WORK/dest17"
+mkdir -p "$D17"
+check "target appearing before the swap is refused" refused run_install "$REL1" "$D17" PATH="$SHIM:$PATH" INTRUDER="$D17/$APP"
+check "target appearing: the new app was not nested inside it" test ! -e "$D17/$APP/$APP"
+check "target appearing: it was left untouched" test "$(marker_of "$D17")" = "intruder"
+check "target appearing: no staging leftovers" test "$(ls -A "$D17")" = "$APP"
+# The same with an existing Doppel app: it is moved aside, the intruder takes its place, and the old app survives.
+D18="$WORK/dest18"
+mkdir -p "$D18"
+run_install "$REL1" "$D18" >/dev/null 2>&1
+check "target appearing over a replaced app is refused" refused run_install "$REL5" "$D18" PATH="$SHIM:$PATH" INTRUDER="$D18/$APP"
+check "target appearing over a replaced app: not nested" test ! -e "$D18/$APP/$APP"
+check "target appearing over a replaced app: the previous app is kept, not deleted" \
+  grep -rq first "$D18"/.doppel-install.*/previous.app/Contents/Resources/marker.txt
+
 echo
 echo "${pass} passed, ${fail} failed"
 [ "$fail" = "0" ]
