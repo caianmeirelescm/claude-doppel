@@ -4,6 +4,10 @@
     "externalBin": [
       "binaries/doppel",
       "binaries/doppel-launcher"
-    ]
+    ],
+    "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": false
+    }
   }
 }
