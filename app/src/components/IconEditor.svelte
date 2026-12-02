@@ -185,8 +185,8 @@
           </div>
         {/if}
         {#if previewLoading}
-          <div class="spinner" role="status" aria-label={t.previewLoading}>
-            <span aria-hidden="true"></span>
+          <div class="busy" role="status" aria-label={t.previewLoading}>
+            <span class="spinner" aria-hidden="true"></span>
           </div>
         {/if}
       </div>
@@ -296,33 +296,25 @@
       var(--surface-2);
     border: 1px solid var(--border);
   }
-  /* The previous icon stays visible, dimmed, under a spinner while the new one renders. */
-  .stage.loading > :global(:not(.spinner)) {
+  /* The previous icon stays visible, dimmed, under the app's spinner while the new one renders. */
+  .stage.loading > :global(:not(.busy)) {
     opacity: 0.45;
     transition: opacity 120ms ease;
   }
-  .spinner {
+  .busy {
     position: absolute;
     inset: 0;
     display: grid;
     place-items: center;
     pointer-events: none;
   }
-  .spinner span {
+  .busy .spinner {
     width: 28px;
     height: 28px;
-    border-radius: 50%;
-    border: 3px solid var(--border);
-    border-top-color: var(--accent);
-    animation: spin 0.8s linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
+    border-width: 3px;
   }
   @media (prefers-reduced-motion: reduce) {
-    .spinner span {
+    .busy .spinner {
       animation: pulse 1.6s ease-in-out infinite;
     }
     @keyframes pulse {
