@@ -30,6 +30,11 @@ case "$1 ${2:-}" in
         echo "$row"
         exit 0
         ;;
+      */releases/latest)
+        [ -s "$D/latest" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+        cat "$D/latest"
+        exit 0
+        ;;
       */git/tags/*)
         row="$(awk -v t="${2##*/git/tags/}" '$1 == t { print "commit", $2 }' "$D/tag_objects" | head -n 1)"
         [ -n "$row" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
@@ -41,6 +46,33 @@ case "$1 ${2:-}" in
     if has "$D/published" "$tag"; then echo false; exit 0; fi
     echo "gh: Not Found (HTTP 404)" >&2
     exit 1
+    ;;
+  "api -X")
+    # gh api -X POST repos/<repo>/git/refs -f ref=refs/tags/<tag> -f sha=<sha>: creates a tag ref.
+    [ -z "${GH_STUB_API_FAIL:-}" ] || { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
+    [ -z "${GH_STUB_POST_FAIL:-}" ] || { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
+    ref=""
+    sha=""
+    for a in "$@"; do
+      case "$a" in ref=refs/tags/*) ref="${a#ref=refs/tags/}" ;; sha=*) sha="${a#sha=}" ;; esac
+    done
+    if grep -q "^${ref} " "$D/remote_tags"; then echo "gh: Reference already exists (HTTP 422)" >&2; exit 1; fi
+    if [ -n "${GH_STUB_POST_RACE:-}" ]; then
+      # GH_STUB_POST_RACE="<lightweight|annotated|none> <commit>": someone else pushes the tag right before this
+      # request, which then fails with a 422.
+      set -- ${GH_STUB_POST_RACE}
+      case "$1" in
+        lightweight) echo "$ref commit $2" >>"$D/remote_tags" ;;
+        annotated)
+          echo "$ref tag aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" >>"$D/remote_tags"
+          echo "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa $2" >>"$D/tag_objects"
+          ;;
+      esac
+      echo "gh: Reference already exists (HTTP 422)" >&2
+      exit 1
+    fi
+    echo "$ref commit $sha" >>"$D/remote_tags"
+    echo "{}"
     ;;
   "release list")
     case "$*" in
@@ -77,7 +109,20 @@ case "$1 ${2:-}" in
         ;;
     esac
     # --latest (not --latest=false) makes this release the latest one.
-    case " $* " in *" --latest "*) echo "$3" >"$D/latest" ;; esac
+    case " $* " in
+      *" --latest "*)
+        # GH_STUB_RACE_CMD: a script that runs (once) right before the GH_STUB_RACE_NTH-th "--latest" edit of
+        # GH_STUB_RACE_TAG, to interleave another publish between this job's last read and its write.
+        if [ -n "${GH_STUB_RACE_CMD:-}" ] && [ "$3" = "${GH_STUB_RACE_TAG:-}" ]; then
+          n=$(($(cat "$D/race_n" 2>/dev/null || echo 0) + 1))
+          echo "$n" >"$D/race_n"
+          if [ "$n" = "${GH_STUB_RACE_NTH:-1}" ]; then
+            GH_STUB_RACE_CMD="" bash "$GH_STUB_RACE_CMD" >/dev/null 2>&1 || echo "stub gh: the interleaved publish failed" >&2
+          fi
+        fi
+        echo "$3" >"$D/latest"
+        ;;
+    esac
     ;;
   "release upload")
     [ -z "${GH_STUB_PUSH_TAG_ON_UPLOAD:-}" ] || echo "$3 commit ${GH_STUB_PUSH_TAG_ON_UPLOAD}" >>"$D/remote_tags"
@@ -135,7 +180,14 @@ set_remote_tag() {
 latest_is() { test "$(cat "$STATE_DIR/latest")" = "$1"; }
 # The tag the last "--latest" edit named (an exact --latest, not --latest=false).
 last_latest_edit() { grep -E '^release edit .* --latest$' "$STATE_DIR/log" | tail -n 1 | awk '{print $3}'; }
-mutations() { grep -cE '^release (create|edit|upload) ' "$STATE_DIR/log" || true; }
+mutations() { grep -cE '^(release (create|edit|upload)|api -X POST) ' "$STATE_DIR/log" || true; }
+# log_before <regex A> <regex B>: both lines are in the log and the first match of A comes before the first of B.
+log_before() {
+  local a b
+  a="$(grep -nE -- "$1" "$STATE_DIR/log" | head -n 1 | cut -d: -f1)"
+  b="$(grep -nE -- "$2" "$STATE_DIR/log" | head -n 1 | cut -d: -f1)"
+  [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
+}
 logged() { grep -qE -- "$1" "$STATE_DIR/log"; }
 not_logged() { ! logged "$1"; }
 
@@ -296,6 +348,58 @@ check "tag lookup error: nothing was changed" test "$(mutations)" = "0"
 new_state "" "" ""
 if publish v0.1.0 SHA=main >/dev/null 2>&1; then bad "bad SHA: must fail"; else ok "bad SHA: fails"; fi
 check "bad SHA: nothing was changed" test "$(mutations)" = "0"
+
+# 11. H1: serialization is the real fix (the workflow runs every publish one at a time), but the script must not
+#     depend on it: another publish can run between this job's read of the releases and its write of "latest".
+cat >"$WORK/race.sh" <<RACE
+#!/usr/bin/env bash
+env PATH="$BIN:\$PATH" GH_REPO=example/repo GH_TOKEN=unused TAG=v1.2.0 SHA=0123456789abcdef0123456789abcdef01234567 \\
+  FILES_DIR="$FILES" NOTES_FILE="$WORK/notes.md" bash "$HERE/scripts/release-publish.sh"
+RACE
+for nth in 1 2; do
+  # nth=1: v1.2.0 runs before v1.1.0's publishing edit; nth=2: before the edit that puts "latest" right.
+  new_state "v1.0.0" "" "v1.0.0"
+  echo "v1.0.0" >"$STATE_DIR/latest"
+  check "interleaved publish ($nth): v1.1.0 succeeds" publish v1.1.0 GH_STUB_RACE_CMD="$WORK/race.sh" GH_STUB_RACE_TAG=v1.1.0 GH_STUB_RACE_NTH="$nth"
+  check "interleaved publish ($nth): v1.2.0 was published in between" grep -Fxq v1.2.0 "$STATE_DIR/published"
+  check "interleaved publish ($nth): latest is v1.2.0, not the job that wrote last" latest_is v1.2.0
+done
+
+# 12. H2: a missing tag is created at SHA right before publishing, so the release cannot end up on a tag that
+#     somebody else pushes at another commit in between.
+new_state "" "" ""
+check "tag created: succeeds" publish v0.1.0
+check "tag created: the ref is created at the built commit" logged '^api -X POST repos/example/repo/git/refs -f ref=refs/tags/v0.1.0 -f sha=0123456789abcdef0123456789abcdef01234567$'
+check "tag created: before the release is published" log_before '^api -X POST ' '^release edit v0.1.0 --draft=false'
+check "tag created: the release is published" grep -Fxq v0.1.0 "$STATE_DIR/published"
+new_state "" "" ""
+set_remote_tag v0.1.0 lightweight 0123456789abcdef0123456789abcdef01234567
+check "tag already there at the commit: succeeds" publish v0.1.0
+check "tag already there at the commit: no ref is created" not_logged '^api -X POST'
+for kind in lightweight annotated; do
+  new_state "" "" ""
+  check "tag race won by the same commit ($kind): succeeds" publish v0.1.0 GH_STUB_POST_RACE="$kind 0123456789abcdef0123456789abcdef01234567"
+  check "tag race won by the same commit ($kind): published" grep -Fxq v0.1.0 "$STATE_DIR/published"
+  new_state "" "" ""
+  if publish v0.1.0 GH_STUB_POST_RACE="$kind $OTHER" >/dev/null 2>"$WORK/err"; then bad "tag race lost to another commit ($kind): must fail"; else ok "tag race lost to another commit ($kind): fails"; fi
+  check "tag race lost to another commit ($kind): not published" test ! -s "$STATE_DIR/published"
+  check "tag race lost to another commit ($kind): no publishing edit" not_logged '^release edit .*--draft=false'
+  check "tag race lost to another commit ($kind): the error names both commits" grep -q "$OTHER.*0123456789abcdef0123456789abcdef01234567" "$WORK/err"
+done
+new_state "" "" ""
+if publish v0.1.0 GH_STUB_POST_RACE="none $OTHER" >/dev/null 2>&1; then bad "tag creation fails and the tag is still missing: must fail"; else ok "tag creation fails and the tag is still missing: fails"; fi
+check "tag creation fails and the tag is still missing: not published" test ! -s "$STATE_DIR/published"
+new_state "" "" ""
+if publish v0.1.0 GH_STUB_POST_FAIL=1 >/dev/null 2>&1; then bad "tag creation error: must fail"; else ok "tag creation error: fails closed"; fi
+check "tag creation error: not published" test ! -s "$STATE_DIR/published"
+check "tag creation error: no publishing edit" not_logged '^release edit .*--draft=false'
+
+# 13. H3: SemVer build metadata is a stable version for the publisher, so it is for the reconciliation too.
+new_state "v1.0.0" "" "v1.0.0"
+echo "v1.0.0" >"$STATE_DIR/latest"
+check "build metadata: succeeds through the whole publish path" publish "v1.1.0+build.7"
+check "build metadata: published" grep -Fxq "v1.1.0+build.7" "$STATE_DIR/published"
+check "build metadata: latest" latest_is "v1.1.0+build.7"
 
 echo
 echo "release-plan.sh"

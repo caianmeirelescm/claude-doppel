@@ -11,14 +11,15 @@
 # Marks the release as a prerelease when the version has a suffix (`0.2.0-rc.1`), and as "latest" only when it is a
 # stable version greater than every published stable release (scripts/release-tag-needed.mjs, `flags`).
 #
-# Two races are handled here, because the publish lock of the workflow is per tag while "latest" and the tags are
-# repository-wide:
+# "latest" and the tags are repository-wide, so two races are handled here. The workflow also runs every publish one
+# at a time (one concurrency group for all of them), but the script does not rely on that:
 # - "latest": after publishing a stable version, the highest published stable version is worked out again from a
-#   fresh read and made "latest" (idempotent), so whichever of several parallel publishes finishes last converges
-#   to the right answer.
+#   fresh read and made "latest" (idempotent). The result is then checked and written again when another publish got
+#   in between, so whichever publish finishes last converges to the right answer.
 # - the tag: when it already exists in the remote repository (pushed by hand) GitHub ignores the release target, so
 #   the release would point at another commit than the one the files were built from. The script stops, before
-#   changing anything, unless the tag points at SHA.
+#   changing anything, unless the tag points at SHA. When the tag does not exist yet, it is created at SHA right
+#   before publishing (never left to GitHub), and a tag that somebody else creates first is accepted only at SHA.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/release-lib.sh
@@ -99,28 +100,87 @@ remote_tag_commit() {
 
 # Exits with an error, having changed nothing, when the tag already exists in the remote repository at another
 # commit than SHA (GitHub would ignore the release target and publish files built from SHA on that other commit).
+# Sets TAG_COMMIT to the commit of the tag, or `none`.
 check_tag() { # check_tag <what is about to happen>
-  local commit
-  commit="$(remote_tag_commit "$TAG")" || exit 1
-  if [ "$commit" != "none" ] && [ "$commit" != "$SHA" ]; then
-    echo "The tag ${TAG} already exists and points at ${commit}, but the files were built from ${SHA}. Refusing to $1." >&2
+  TAG_COMMIT="$(remote_tag_commit "$TAG")" || exit 1
+  if [ "$TAG_COMMIT" != "none" ] && [ "$TAG_COMMIT" != "$SHA" ]; then
+    echo "The tag ${TAG} already exists and points at ${TAG_COMMIT}, but the files were built from ${SHA}. Refusing to $1." >&2
     echo "Delete or move the tag by hand if that is what you want, then run the workflow again." >&2
     exit 1
   fi
 }
 
-# Makes the highest published stable version the "latest" release. Called after a stable release is published, from a
-# fresh read of the published releases (this one is added in case the list is not up to date yet), so it fixes what
-# a parallel publish of another version did in the meantime. Editing a release that is already latest changes nothing.
-converge_latest() {
+# Like check_tag, and when the tag is missing creates it at SHA, so that publishing the release uses this tag
+# instead of creating one (a tag pushed at another commit between the check and the publish would otherwise win).
+# If creating it fails because somebody else created it first (422), it is read again and accepted only when it is
+# at SHA. Any other error stops the script.
+ensure_tag() { # ensure_tag <what is about to happen>
+  local out
+  check_tag "$1"
+  [ "$TAG_COMMIT" = "none" ] || return 0
+  if out="$(gh api -X POST "repos/${GH_REPO}/git/refs" -f "ref=refs/tags/${TAG}" -f "sha=${SHA}" 2>&1)"; then
+    return 0
+  fi
+  case "$out" in
+    *"HTTP 422"*) ;;
+    *)
+      echo "Could not create the tag ${TAG} at ${SHA}: ${out}" >&2
+      exit 1
+      ;;
+  esac
+  check_tag "$1"
+  if [ "$TAG_COMMIT" = "none" ]; then
+    echo "Could not create the tag ${TAG} at ${SHA} and it does not exist: ${out}" >&2
+    exit 1
+  fi
+}
+
+# Prints the highest published stable version, from a fresh read of the published releases plus this release (in
+# case the list is not up to date yet). The helper decides what a stable version is (scripts/release-tag-needed.mjs),
+# the same one that decided how this release is marked.
+highest_stable() {
   local stable highest
   stable="$(gh release list --limit 200 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName')"
   highest="$(printf '%s\n%s\n' "$stable" "$TAG" | node "$ROOT/scripts/release-tag-needed.mjs" highest)"
-  printf '%s\n' "$highest" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || {
-    echo "Could not work out the highest stable release: ${highest}" >&2
+  [ -n "$highest" ] || {
+    echo "Could not work out the highest stable release." >&2
     exit 1
   }
-  gh release edit "$highest" --latest
+  printf '%s\n' "$highest"
+}
+
+# Prints the tag of the release that GitHub calls "latest" (nothing when there is none). Fails closed.
+latest_release() {
+  local out
+  if out="$(gh api "repos/${GH_REPO}/releases/latest" --jq '.tag_name' 2>&1)"; then
+    printf '%s\n' "$out"
+    return 0
+  fi
+  case "$out" in
+    *"HTTP 404"*) return 0 ;;
+  esac
+  echo "Could not look up the latest release: ${out}" >&2
+  return 1
+}
+
+# Makes the highest published stable version the "latest" release. Called after a stable release is published. The
+# workflow runs publishes one at a time, but this does not rely on it: after writing, the result is checked against
+# a fresh read, and written again when another publish got in between (the read of the releases and the write are
+# not atomic). Editing a release that is already latest changes nothing.
+converge_latest() {
+  local attempt highest latest
+  for attempt in 1 2 3; do
+    highest="$(highest_stable)" || exit 1
+    gh release edit "$highest" --latest
+    highest="$(highest_stable)" || exit 1
+    latest="$(latest_release)" || exit 1
+    if [ "$latest" = "$highest" ]; then
+      return 0
+    fi
+    echo "Latest is ${latest:-unset} but the highest stable release is ${highest} (attempt ${attempt}); setting it again." >&2
+  done
+  echo "Could not make the highest stable release (${highest}) the latest one." >&2
+  exit 1
 }
 
 # Sets PRERELEASE and LATEST (true/false) from the version and the stable releases published right now.
@@ -171,7 +231,7 @@ guard "publish"
   echo "Expected a draft of ${TAG} but found: ${STATE}." >&2
   exit 1
 }
-check_tag "publish"
+ensure_tag "publish"
 flags
 if [ "$LATEST" = "true" ]; then
   gh release edit "$TAG" --draft=false "--prerelease=${PRERELEASE}" --latest

@@ -11,6 +11,7 @@ import {
   compareVersions,
   highestStable,
   isPrerelease,
+  isStable,
   parseVersion,
   releaseFlags,
   tagNeeded,
@@ -175,4 +176,15 @@ test("release-tag-needed.mjs highest: reads tags on stdin and prints the greates
   assert.equal(run(["v1.0.0", "v1.0.0"]), "v1.0.0\n");
   assert.equal(run(["v1.0.0-rc.1"]), "");
   assert.equal(run([]), "");
+});
+
+test("isStable / highestStable: build metadata is still a stable version", () => {
+  assert.equal(isStable("v1.1.0+build.7"), true);
+  assert.equal(isStable("1.1.0"), true);
+  assert.equal(isStable("v1.1.0-rc.1"), false);
+  assert.equal(isStable("v1.1.0-rc.1+build.7"), false);
+  assert.equal(isStable("nightly"), false);
+  assert.equal(highestStable(["v1.0.0", "v1.1.0+build.7"]), "v1.1.0+build.7");
+  assert.equal(highestStable(["v1.1.0+build.7", "v1.0.0", "v1.2.0-rc.1"]), "v1.1.0+build.7");
+  assert.deepEqual(releaseFlags("1.1.0+build.7", ["v1.0.0"]), { prerelease: false, latest: true });
 });

@@ -29,6 +29,12 @@ export function parseVersion(text) {
   };
 }
 
+/** Whether `tag` is a stable semantic version (an optional leading `v`; build metadata such as `+build.7` is fine). */
+export function isStable(tag) {
+  const parsed = parseVersion(String(tag).trim());
+  return parsed !== null && parsed.pre.length === 0;
+}
+
 /** Whether `version` has a prerelease suffix (`0.2.0-rc.1`). Build metadata (`+x`) does not count. */
 export function isPrerelease(version) {
   const parsed = parseVersion(version);
@@ -74,10 +80,7 @@ export function releaseFlags(version, publishedTags) {
   if (isPrerelease(version)) return { prerelease: true, latest: false };
   const newer = publishedTags
     .map((tag) => String(tag).trim())
-    .filter((tag) => {
-      const parsed = parseVersion(tag);
-      return parsed !== null && parsed.pre.length === 0;
-    })
+    .filter(isStable)
     .some((tag) => compareVersions(tag, version) > 0);
   return { prerelease: false, latest: !newer };
 }
@@ -90,8 +93,7 @@ export function highestStable(tags) {
   let best = null;
   for (const raw of tags) {
     const tag = String(raw).trim();
-    const parsed = parseVersion(tag);
-    if (parsed === null || parsed.pre.length > 0) continue;
+    if (!isStable(tag)) continue;
     if (best === null || compareVersions(tag, best) > 0) best = tag;
   }
   return best;

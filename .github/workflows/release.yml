@@ -10,12 +10,12 @@ name: Release
 # A published release is never touched again, so running the workflow twice for one version is harmless: the
 # `plan` job skips it, and the `publish` job reads the state of the exact tag again right before every step that
 # changes anything (scripts/release-publish.sh), so even "Re-run failed jobs" on an old run, which reuses the old
-# plan and commit, cannot upload older files over a release that another run already published. The tag is created
-# by GitHub when the release is published with GITHUB_TOKEN, and events created with that token do not start other
-# workflow runs, so there is no second run for the new tag.
+# plan and commit, cannot upload older files over a release that another run already published. The script creates
+# the missing tag at the built commit right before publishing (and refuses a tag that exists at another commit). Tags
+# and releases created with GITHUB_TOKEN do not start other workflow runs, so there is no second run for the new tag.
 #
 # Three jobs: `plan` (what to do), `build` (macOS: gates, app, dmg, install test; read-only token; the files go to a
-# workflow artifact) and `publish` (Linux: the only job with a write token; one at a time per version).
+# workflow artifact) and `publish` (Linux: the only job with a write token; one at a time).
 # The release is created as a draft, every file is uploaded and checked, and only then it is published (a failed
 # upload never leaves a published release with missing files). The app is only ad-hoc signed and not notarized, so
 # the workflow needs no secrets (see the commented placeholders in the build step for the day a Developer ID is
@@ -30,9 +30,8 @@ on:
 permissions:
   contents: read
 
-# No workflow-level concurrency: one group for every run would let a newer run cancel a pending release run of
-# another version (a group keeps a single pending run). Publishing is serialized per version by the `publish` job,
-# and dry runs are never serialized.
+# No workflow-level concurrency: one group for every run would cancel or replace pending runs. Publishing is
+# serialized, all versions together, by the `publish` job (see its `concurrency`), and dry runs are never serialized.
 
 env:
   CARGO_TERM_COLOR: always
@@ -183,11 +182,17 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write # create the release, upload the files and publish it
-    # One publish at a time for a given version, and never cancelled halfway. The group is per tag, so a pending
-    # publish of another version is not cancelled by this one.
+    # One publish at a time for the whole repository, whatever the version, and never cancelled halfway: "latest"
+    # and the tags are repository-wide, so a lock per version would let two publishes of different versions
+    # interleave. `queue: max` keeps up to 100 waiting runs in order instead of replacing the single pending one,
+    # so no pending release is dropped (it cannot be combined with cancel-in-progress: true). The key is recent
+    # (https://blog.github.com/changelog/2026-05-07-github-actions-concurrency-groups-now-allow-larger-queues/), so
+    # an older actionlint may report it as unknown. scripts/release-publish.sh does not depend on this lock: it
+    # checks and re-applies "latest" and the tag itself.
     concurrency:
-      group: release-${{ needs.plan.outputs.tag }}
+      group: release-publish
       cancel-in-progress: false
+      queue: max
     env:
       VERSION: ${{ needs.plan.outputs.version }}
       TAG: ${{ needs.plan.outputs.tag }}
