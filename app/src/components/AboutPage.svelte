@@ -11,6 +11,7 @@
   <header class="hero">
     <img src="/doppel.png" alt="" width="112" height="112" />
     <h2 class="product">{PRODUCT}</h2>
+    <p class="slogan">{strings.slogan}</p>
     <p class="muted">{t.version(store.status?.app_version ?? "")}</p>
     <p class="lead">{t.description}</p>
     <a
@@ -41,6 +42,11 @@
 </div>
 
 <style>
+  .slogan {
+    margin: 2px 0 4px;
+    font-weight: 600;
+    color: var(--accent-text, var(--accent));
+  }
   .page {
     display: flex;
     flex-direction: column;

@@ -1,5 +1,7 @@
 # Doppel for Claude
 
+**Doppelgänger your Claude.**
+
 Run several isolated copies of the **Claude Desktop** app side by side on macOS, one per account (for example
 *Work* and *Personal*), each with its own login, history, settings, name and icon.
 

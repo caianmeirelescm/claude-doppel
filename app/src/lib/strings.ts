@@ -6,6 +6,7 @@ export const PRODUCT = "Doppel for Claude";
 
 export const strings = {
   appName: PRODUCT,
+  slogan: "Doppelgänger your Claude",
   tagline: "Run several Claude accounts side by side.",
 
   nav: {
