@@ -32,7 +32,9 @@ import type {
   RebuildSummary,
   SettingKey,
   SettingsView,
+  SetupSigningResult,
   SigningIdentity,
+  SigningStatus,
 } from "./types";
 
 export type * from "./types";
@@ -44,6 +46,7 @@ const ERROR_CODES: readonly ErrorCode[] = [
   "not_found",
   "running",
   "signing_missing",
+  "signing_untrusted",
   "unsupported",
   "plan_changed",
   "cancelled",
@@ -178,6 +181,18 @@ export const openDownloadPage = () => call<void>("open_download_page");
 
 export const signingIdentities = () =>
   call<SigningIdentity[]>("signing_identities");
+
+/** The state of the signing certificate and whether builds can sign (read-only). */
+export const signingStatus = () => call<SigningStatus>("signing_status");
+
+/**
+ * Creates the "Doppel Local Signing" certificate in the login keychain and trusts it for code signing, or adds
+ * the trust again when only that is missing. Call it only from a button the user pressed: macOS asks for the
+ * password. `renew` replaces an expiring certificate (privacy permissions then have to be granted again).
+ * Rejects with `busy` while a build runs.
+ */
+export const setupLocalSigning = (renew = false) =>
+  call<SetupSigningResult>("setup_local_signing", { renew });
 
 // ---- file pickers and links ---------------------------------------------------------------------
 

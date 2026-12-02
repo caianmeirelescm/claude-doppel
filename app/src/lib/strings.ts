@@ -239,7 +239,8 @@ export const strings = {
     signingAdhocHint: "macOS will not remember privacy permissions.",
     signingStatusReady: "Ready",
     signingStatusNotReady: "Not ready",
-    signingSetupLater: "Signing certificate will be set up in a later step.",
+    signingAdhocWarning:
+      "With an ad-hoc signature macOS forgets the privacy permissions (Screen Recording, Accessibility, Microphone, ...) of every instance each time it is rebuilt, and asks for them again. Use it only if you cannot create the Doppel certificate.",
     limits: "Instances",
     maxInstances: "Maximum number of instances",
     maxInstancesHint: "Between 1 and 10.",
@@ -260,6 +261,37 @@ export const strings = {
     statusFail: "Fail",
     global: "General",
     saveFailed: "The setting could not be saved.",
+  },
+
+  signingSetup: {
+    heading: "Doppel Local Signing",
+    ready: "Ready",
+    readyUntil: (date: string) => `Ready · valid until ${date}`,
+    notSetUp: "Not set up",
+    needsTrust: "Needs trust",
+    expiresOn: (date: string) => `Expires on ${date}`,
+    expired: "Expired",
+    explain:
+      "Doppel creates a certificate named “Doppel Local Signing” in your login keychain and trusts it for code signing. It is generated on this Mac and never leaves it. With it, macOS keeps the privacy permissions of your instances every time they are rebuilt. No Apple account is needed.",
+    explainTrust:
+      "The certificate is in your login keychain, but macOS does not trust it for code signing yet. Doppel adds that trust and keeps the certificate, so the permissions you already granted stay valid.",
+    explainRenew:
+      "The certificate is about to expire (or has expired). A new one has a different identity, so macOS will ask again for the privacy permissions of your instances.",
+    passwordNote: "macOS will ask for your password once to allow this.",
+    setUp: "Set up signing",
+    fixTrust: "Set up signing",
+    renew: "Create a new certificate",
+    working: "Waiting for macOS…",
+    doneCreated: "Doppel Local Signing was created.",
+    doneRepaired: "Doppel Local Signing is trusted again.",
+    doneRenewed:
+      "A new Doppel Local Signing certificate was created. Grant the privacy permissions to your instances again.",
+    doneReady: "Doppel Local Signing is already set up.",
+    firstRunTitle: "Step 1: set up signing",
+    firstRunLead:
+      "Before your first instance, Doppel needs a signing certificate so macOS can remember the permissions you give it.",
+    firstRunStep2: "Step 2: create your first instance",
+    elsewhere: "Use another certificate in Settings",
   },
 
   about: {

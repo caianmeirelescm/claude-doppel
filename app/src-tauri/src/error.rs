@@ -22,6 +22,8 @@ pub enum ErrorCode {
     Running,
     /// The code-signing identity the settings ask for does not exist.
     SigningMissing,
+    /// The "Doppel Local Signing" certificate exists but is not trusted for code signing: run the setup again.
+    SigningUntrusted,
     /// The operating system has no backend yet.
     Unsupported,
     /// The apps to quit for a login changed since the plan was shown.
@@ -103,6 +105,7 @@ impl From<CoreError> for ApiError {
             CoreError::NotFound(_) => ErrorCode::NotFound,
             CoreError::InstanceRunning(_) => ErrorCode::Running,
             CoreError::SigningIdentityMissing(_) => ErrorCode::SigningMissing,
+            CoreError::SigningIdentityUntrusted(_) => ErrorCode::SigningUntrusted,
             CoreError::Unsupported(_) => ErrorCode::Unsupported,
             CoreError::InvalidName(_)
             | CoreError::InvalidSlug(_)
@@ -172,6 +175,10 @@ mod tests {
             (
                 CliError::from(CoreError::SigningIdentityMissing("x".into())),
                 ErrorCode::SigningMissing,
+            ),
+            (
+                CliError::from(CoreError::SigningIdentityUntrusted("x".into())),
+                ErrorCode::SigningUntrusted,
             ),
             (
                 CliError::from(CoreError::Unsupported("x".into())),

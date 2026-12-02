@@ -74,6 +74,10 @@ export class AppStore {
   build = $state<BuildState | null>(null);
   summary = $state<RebuildSummary | null>(null);
   toasts = $state<Toast[]>([]);
+  /** The signing setup is waiting for macOS (the password dialog). */
+  signingBusy = $state(false);
+  /** Why the last signing setup failed; `null` after a success. */
+  signingError = $state<string | null>(null);
   /** Rendered icons (data URLs) by spec; shared by the cards and the editor. */
   icons = $state<Record<string, string>>({});
 
@@ -402,6 +406,41 @@ export class AppStore {
       await this.refreshLists();
     } catch (e) {
       this.toast("error", errorText(api.toApiError(e)));
+    }
+  }
+
+  // ---- signing ----------------------------------------------------------------------------------
+
+  /**
+   * Creates the Doppel Local Signing certificate (or adds its trust again). Only called from a button: macOS
+   * asks for the password. Resolves with the error text when it failed or was cancelled.
+   */
+  async setupSigning(renew = false): Promise<string | null> {
+    if (this.signingBusy) return null;
+    this.signingBusy = true;
+    this.signingError = null;
+    try {
+      const result = await api.setupLocalSigning(renew);
+      await this.refreshLists();
+      const t = strings.signingSetup;
+      this.toast(
+        result.action === "renewed" ? "warn" : "info",
+        result.action === "created"
+          ? t.doneCreated
+          : result.action === "trust_repaired"
+            ? t.doneRepaired
+            : result.action === "renewed"
+              ? t.doneRenewed
+              : t.doneReady,
+      );
+      return null;
+    } catch (e) {
+      const text = errorText(api.toApiError(e));
+      this.signingError = text;
+      await this.refreshLists();
+      return text;
+    } finally {
+      this.signingBusy = false;
     }
   }
 

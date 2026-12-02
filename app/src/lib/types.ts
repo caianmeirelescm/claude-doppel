@@ -12,6 +12,7 @@ export type ErrorCode =
   | "not_found"
   | "running" // the instance is running and must be closed first
   | "signing_missing" // the chosen code-signing identity does not exist
+  | "signing_untrusted" // Doppel Local Signing exists but is not trusted for code signing: run the setup again
   | "unsupported" // this operating system has no backend yet
   | "plan_changed" // login: the apps to quit changed since the plan was shown
   | "cancelled"
@@ -46,12 +47,37 @@ export interface BaseInfo {
   version: string;
 }
 
+/** State of the self-signed "Doppel Local Signing" certificate on this Mac. */
+export type LocalSigningState =
+  | { state: "missing" }
+  | { state: "present"; sha1: string; expires: string | null }
+  | { state: "untrusted"; sha1: string }
+  | {
+      state: "expiring";
+      sha1: string;
+      expires: string | null;
+      /** Zero or negative once it has expired. */
+      days_left: number;
+    };
+
 export interface SigningStatus {
   /** `doppel-local`, `adhoc` or `identity:<name-or-sha1>`. */
   choice: string;
   ready: boolean;
+  /** The certificate is in the keychain (trusted or not). */
   local_identity_exists: boolean;
+  local: LocalSigningState;
   message: string | null;
+}
+
+/** What `setup_local_signing` did. */
+export type SetupAction =
+  "created" | "trust_repaired" | "renewed" | "already_ready";
+
+/** Answer of `setup_local_signing`. */
+export interface SetupSigningResult {
+  action: SetupAction;
+  signing: SigningStatus;
 }
 
 /** Answer of `get_status` and payload of the `base-app-changed` event. */

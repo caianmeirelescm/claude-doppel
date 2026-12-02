@@ -6,13 +6,14 @@
   import { errorText, useStore } from "../lib/store.svelte";
   import { strings } from "../lib/strings";
   import Icon from "./Icon.svelte";
+  import SigningSetup from "./SigningSetup.svelte";
   import Toggle from "./Toggle.svelte";
 
   const store = useStore();
   const t = strings.settings;
   const uid = $props.id();
 
-  let identities = $state<SigningIdentity[]>([]);
+  let allIdentities = $state<SigningIdentity[]>([]);
   let report = $state<DoctorReport | null>(null);
   let running = $state(false);
   let claudeError = $state<string | null>(null);
@@ -23,11 +24,23 @@
   let maxDraft = $state<number | string>(store.settings?.max_instances ?? 10);
   let savedFlash = $state<string | null>(null);
 
-  onMount(() => {
+  // Doppel Local Signing has its own choice; the picker lists the other certificates of the keychain.
+  const identities = $derived(
+    allIdentities.filter((i) => i.name !== "Doppel Local Signing"),
+  );
+
+  function loadIdentities() {
     void api
       .signingIdentities()
-      .then((list) => (identities = list))
+      .then((list) => (allIdentities = list))
       .catch(() => {});
+  }
+
+  onMount(loadIdentities);
+  // The list changes when the local certificate becomes trusted.
+  $effect(() => {
+    void store.status?.signing.local.state;
+    loadIdentities();
   });
 
   $effect(() => {
@@ -223,13 +236,15 @@
       </label>
     </div>
 
-    <!-- The signing wizard (create the Doppel Local Signing certificate) renders here. -->
+    {#if mode === "adhoc"}
+      <p class="alert alert-warn" role="alert">
+        <Icon name="alert" /><span>{t.signingAdhocWarning}</span>
+      </p>
+    {/if}
+
+    <!-- Status of the Doppel Local Signing certificate and the explicit "Set up signing" button. -->
     <div id="signing-setup">
-      {#if mode === "local" && signing && !signing.local_identity_exists}
-        <p class="alert alert-info" role="status">
-          <Icon name="info" /><span>{t.signingSetupLater}</span>
-        </p>
-      {/if}
+      <SigningSetup />
     </div>
     {#if signingError}<p class="error-text" role="alert">{signingError}</p>{/if}
   </section>
