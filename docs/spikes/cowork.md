@@ -237,3 +237,14 @@ scripts/spike/make-test-instance.sh                          # recommended entit
 DOPPEL_SPIKE_ENTITLEMENTS=none scripts/spike/make-test-instance.sh   # today's behaviour, for an A/B test
 DOPPEL_SPIKE_HARDENED=1 DOPPEL_SPIKE_ROOT="$TMPDIR/doppel-spike-hardened" scripts/spike/make-test-instance.sh
 ```
+
+## Field result (2026-12-02, Claude 18.19841.0)
+
+Tested in a real instance ("Claude Personal", Doppel Local Signing):
+
+- `vm-support-probe.json` reports `virtSupport: "supported"`: the virtualization entitlement works.
+- Attaching a local folder to a session fails: Claude shows "This session couldn't be linked to a computer, so
+  attached folders can't be used". The log has
+  `[device-registry] hardware key read failed (entitlement) ... SecItemCopyMatching failed (OSStatus -34018)`.
+  The device-registry key lives in the team-restricted `keychain-access-groups` group, which a re-signed copy
+  cannot claim (see the AMFI matrix above). Linking the computer to a session is therefore not possible in instances.

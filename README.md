@@ -280,9 +280,14 @@ More detail, with diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The in
 
 ## Known limitations
 
-- **Cowork has not been verified end to end.** The entitlement is applied and accepted by macOS, but running a
-  Cowork session in an instance has not been confirmed on a real account yet. The checklist is in
-  [docs/spikes/cowork-user-test.md](docs/spikes/cowork-user-test.md). Treat Cowork in instances as experimental.
+- **Instances cannot link this computer to a Claude session**, so **local folders cannot be attached** to Cowork
+  and new-experience sessions in an instance (Claude shows *"This session couldn't be linked to a computer"*). To
+  identify the Mac, Claude keeps a hardware-bound key in a Keychain access group that only Anthropic's team can sign
+  for (`keychain-access-groups`). macOS refuses to launch a re-signed copy that claims it, so Doppel drops it, and the
+  key read fails with `errSecMissingEntitlement` (-34018). Everything else in Cowork that does not need the link
+  works: the VM support check passes (`virtSupport: supported`), and chat, projects, artifacts and file uploads work.
+  Workaround: attach the files to the chat, or use local folders from the official Claude app. Verified on Claude
+  18.19841.0; see [docs/spikes/cowork.md](docs/spikes/cowork.md).
 - **Cowork downloads its VM image once per instance** (about 1.4 GB each), because the image lives in the
   instance's data folder. By reading the code, two instances should be able to run two VMs at once, but that has not
   been tested.
@@ -372,8 +377,9 @@ conta de desenvolvedor da Apple.
 4. Pelo terminal: em **Settings > Terminal command**, instale o comando `doppel` (cria o link
    `~/.local/bin/doppel`) e rode `doppel --help`.
 
-**Limitações:** o Cowork ainda não foi verificado de ponta a ponta nas instâncias e baixa a própria imagem de VM
-(cerca de 1,4 GB) por instância; os logs ficam em `~/Library/Logs/Claude`, compartilhados; as cópias não se
+**Limitações:** as instâncias não conseguem vincular o computador a uma sessão do Claude, então **não dá para
+anexar pastas locais** ao Cowork nelas (a chave de hardware que identifica o Mac fica num grupo do Keychain restrito
+ao time da Anthropic); o resto funciona, e o Cowork baixa a própria imagem de VM (cerca de 1,4 GB) por instância; os logs ficam em `~/Library/Logs/Claude`, compartilhados; as cópias não se
 atualizam sozinhas (reconstrua depois que o Claude atualizar).
 
 Detalhes técnicos em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); o plano do projeto (em português) está em
