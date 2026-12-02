@@ -1,0 +1,310 @@
+//! The [`Platform`] trait: everything an operating-system backend must provide.
+//!
+//! `doppel-core` defines the contract; `doppel-platform` implements it (macOS today, Windows and Linux
+//! later). The CLI, the launcher and the app only talk to this trait.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::Result;
+use crate::model::{Instance, SigningChoice};
+use crate::version::Version;
+
+/// How a backend materializes an instance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InstanceStrategy {
+    /// A full copy of the app bundle with its own identity and signature (macOS).
+    BundleCopy,
+    /// A shortcut that launches the shared installation with another data dir (Windows, Linux).
+    Shortcut,
+}
+
+impl InstanceStrategy {
+    /// Whether instances are copies that must be rebuilt when the official app updates.
+    ///
+    /// When false, instances follow the official app automatically and the UI hides the
+    /// "check for updates on open" toggle.
+    #[must_use]
+    pub fn needs_rebuild_on_update(self) -> bool {
+        matches!(self, Self::BundleCopy)
+    }
+
+    /// Whether instances are signed by Doppel (so the signing settings apply).
+    #[must_use]
+    pub fn signs_instances(self) -> bool {
+        matches!(self, Self::BundleCopy)
+    }
+}
+
+/// The official Claude app that instances are built from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BaseApp {
+    /// Where the official app lives.
+    pub path: PathBuf,
+    /// Its version (`CFBundleShortVersionString` on macOS).
+    pub version: Version,
+}
+
+/// The steps of [`Platform::build`], in the order they run. The GUI shows them as a progress bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BuildStep {
+    /// Check that the base app exists, the instance is closed and limits are respected.
+    Validate,
+    /// Copy the base app (APFS clone on macOS) to a temporary location.
+    Copy,
+    /// Install the launcher as the main executable.
+    Wrap,
+    /// Edit the Info.plist (identifier, display name, instance id).
+    Plist,
+    /// Render and install the icon.
+    Icon,
+    /// Sign the app.
+    Sign,
+    /// Verify the signature and the designated requirement.
+    Verify,
+    /// Atomically replace the previous app with the new one.
+    Swap,
+    /// Register the app with the system (Launch Services, Dock).
+    Register,
+    /// Finished successfully.
+    Done,
+}
+
+impl BuildStep {
+    /// Every step, in execution order.
+    pub const ALL: [BuildStep; 10] = [
+        Self::Validate,
+        Self::Copy,
+        Self::Wrap,
+        Self::Plist,
+        Self::Icon,
+        Self::Sign,
+        Self::Verify,
+        Self::Swap,
+        Self::Register,
+        Self::Done,
+    ];
+
+    /// Zero-based position of the step in [`BuildStep::ALL`].
+    #[must_use]
+    pub fn index(self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|step| *step == self)
+            .expect("every step is listed in ALL")
+    }
+
+    /// Fraction of the build completed when this step *starts*, from `0.0` to `1.0` (`Done` is `1.0`).
+    #[must_use]
+    pub fn fraction(self) -> f32 {
+        self.index() as f32 / (Self::ALL.len() - 1) as f32
+    }
+
+    /// Short English label for the step.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Validate => "Validating",
+            Self::Copy => "Copying the app",
+            Self::Wrap => "Installing the launcher",
+            Self::Plist => "Updating Info.plist",
+            Self::Icon => "Rendering the icon",
+            Self::Sign => "Signing",
+            Self::Verify => "Verifying the signature",
+            Self::Swap => "Replacing the old app",
+            Self::Register => "Registering the app",
+            Self::Done => "Done",
+        }
+    }
+}
+
+/// Progress callback of [`Platform::build`]; called once when each [`BuildStep`] starts.
+pub type ProgressFn<'a> = &'a mut dyn FnMut(BuildStep);
+
+/// Options of [`Platform::build`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BuildOptions {
+    /// Base app to copy; `None` means [`Platform::discover_base`].
+    pub base: Option<BaseApp>,
+    /// Identity used to sign the instance.
+    pub signing: SigningChoice,
+    /// Quit the instance if it is running instead of failing.
+    pub quit_if_running: bool,
+}
+
+/// What a successful [`Platform::build`] produced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuildOutcome {
+    /// Where the finished app is.
+    pub app_path: PathBuf,
+    /// Version of the base app it was built from; store it as `built_from_version`.
+    pub built_from_version: Version,
+}
+
+/// A code-signing identity available on this machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SigningIdentity {
+    /// Display name of the certificate.
+    pub name: String,
+    /// SHA-1 fingerprint (uppercase hex), a stable way to select it.
+    pub sha1: String,
+}
+
+/// An operating-system backend.
+///
+/// Implementations must not touch the [`Store`](crate::Store): they only act on the machine and report
+/// back, and the caller records the result.
+pub trait Platform: Send + Sync {
+    /// How this backend creates instances.
+    fn strategy(&self) -> InstanceStrategy;
+
+    /// Finds the official Claude app, ignoring any app that is itself an instance.
+    ///
+    /// Returns [`Error::BaseAppNotFound`](crate::Error::BaseAppNotFound) when it is not installed.
+    fn discover_base(&self) -> Result<BaseApp>;
+
+    /// Reads the version of the official app currently installed (fast; used by the launcher).
+    fn base_version(&self) -> Result<Version>;
+
+    /// Builds (or rebuilds) `instance`, reporting each step through `progress`.
+    ///
+    /// On failure the previous version of the instance must be left intact.
+    fn build(
+        &self,
+        instance: &Instance,
+        options: &BuildOptions,
+        progress: ProgressFn<'_>,
+    ) -> Result<BuildOutcome>;
+
+    /// Removes the instance app and, unless `keep_data` is true, its data directory.
+    fn delete(&self, instance: &Instance, keep_data: bool) -> Result<()>;
+
+    /// Whether the instance is currently running.
+    fn is_running(&self, instance: &Instance) -> Result<bool>;
+
+    /// Asks the instance to quit.
+    fn quit(&self, instance: &Instance) -> Result<()>;
+
+    /// Opens the instance.
+    fn launch(&self, instance: &Instance) -> Result<()>;
+
+    /// Lists the code-signing identities usable for [`SigningChoice::Identity`].
+    fn signing_identities(&self) -> Result<Vec<SigningIdentity>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steps_are_listed_in_execution_order() {
+        let names: Vec<_> = BuildStep::ALL.iter().map(|s| s.label()).collect();
+        assert_eq!(names.len(), 10);
+        assert!(BuildStep::ALL.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!(BuildStep::Validate.index(), 0);
+        assert_eq!(BuildStep::Done.index(), 9);
+    }
+
+    #[test]
+    fn fraction_goes_from_zero_to_one() {
+        assert!((BuildStep::Validate.fraction() - 0.0).abs() < f32::EPSILON);
+        assert!((BuildStep::Done.fraction() - 1.0).abs() < f32::EPSILON);
+        assert!(BuildStep::Sign.fraction() < BuildStep::Swap.fraction());
+    }
+
+    #[test]
+    fn strategy_capabilities() {
+        assert!(InstanceStrategy::BundleCopy.needs_rebuild_on_update());
+        assert!(!InstanceStrategy::Shortcut.needs_rebuild_on_update());
+        assert!(!InstanceStrategy::Shortcut.signs_instances());
+    }
+
+    #[test]
+    fn steps_serialize_as_snake_case() {
+        assert_eq!(
+            serde_json::to_string(&BuildStep::Validate).unwrap(),
+            "\"validate\""
+        );
+        assert_eq!(
+            serde_json::to_string(&InstanceStrategy::BundleCopy).unwrap(),
+            "\"bundle_copy\""
+        );
+    }
+
+    /// A backend that only records the steps, to check that the trait is usable as an object.
+    struct Fake;
+
+    impl Platform for Fake {
+        fn strategy(&self) -> InstanceStrategy {
+            InstanceStrategy::Shortcut
+        }
+        fn discover_base(&self) -> Result<BaseApp> {
+            Err(crate::Error::BaseAppNotFound)
+        }
+        fn base_version(&self) -> Result<Version> {
+            Version::parse("1.0.0")
+        }
+        fn build(
+            &self,
+            instance: &Instance,
+            _options: &BuildOptions,
+            progress: ProgressFn<'_>,
+        ) -> Result<BuildOutcome> {
+            for step in BuildStep::ALL {
+                progress(step);
+            }
+            Ok(BuildOutcome {
+                app_path: instance.app_path.clone(),
+                built_from_version: Version::parse("1.0.0")?,
+            })
+        }
+        fn delete(&self, _: &Instance, _: bool) -> Result<()> {
+            Ok(())
+        }
+        fn is_running(&self, _: &Instance) -> Result<bool> {
+            Ok(false)
+        }
+        fn quit(&self, _: &Instance) -> Result<()> {
+            Ok(())
+        }
+        fn launch(&self, _: &Instance) -> Result<()> {
+            Ok(())
+        }
+        fn signing_identities(&self) -> Result<Vec<SigningIdentity>> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[test]
+    fn platform_is_object_safe_and_reports_progress() {
+        use crate::model::{IconSpec, Instance};
+        let platform: Box<dyn Platform> = Box::new(Fake);
+        let instance = Instance {
+            id: uuid::Uuid::new_v4(),
+            slug: "x".into(),
+            name: "X".into(),
+            bundle_id: "b".into(),
+            app_path: "X.app".into(),
+            data_dir: "d".into(),
+            icon: IconSpec::default(),
+            update_check: true,
+            skipped_version: None,
+            built_from_version: None,
+            claude_config_dir: None,
+            created_at: chrono::Utc::now(),
+        };
+        let mut seen = Vec::new();
+        let outcome = platform
+            .build(&instance, &BuildOptions::default(), &mut |s| seen.push(s))
+            .unwrap();
+        assert_eq!(seen, BuildStep::ALL);
+        assert_eq!(outcome.built_from_version.as_str(), "1.0.0");
+        assert!(matches!(
+            platform.discover_base(),
+            Err(crate::Error::BaseAppNotFound)
+        ));
+    }
+}
