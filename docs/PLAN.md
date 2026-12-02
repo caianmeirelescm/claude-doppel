@@ -116,7 +116,7 @@ Binário Rust pequeno (sem runtime pesado, abre em menos de 50 ms):
 - **Instâncias:** grid de cards com ícone, nome, versão, status (aberta / desatualizada / quebrada) e ações Abrir, Entrar na conta, Reconstruir, Editar, Excluir. O botão "Nova instância" fica desabilitado ao atingir o limite.
 - **Criar/Editar:** nome, editor de ícone (paleta de presets com cores de fundo/estrela, upload de imagem, badge) com **preview ao vivo** renderizado pelo Rust (PNG em base64), toggle "Verificar atualizações ao abrir". Salvar dispara o rebuild com barra de progresso, via eventos Tauri emitidos por etapa.
 - **Configurações:** caminho do Claude.app base, identidade de assinatura (lista do `security find-identity`), máximo de instâncias, padrão do toggle, botão "Reconstruir todas desatualizadas".
-- **Assinatura sem certificado Apple:** assistente para criar um certificado autoassinado "Doppel Local Signing". O app gera o certificado; a confiança para codeSign é aprovada pelo usuário no prompt do macOS. Ad-hoc fica como último recurso, com aviso de que as permissões não persistem.
+- **Assinatura (decisão de 2026-12-01: certificado local como padrão):** na primeira execução o Doppel gera um certificado autoassinado **"Doppel Local Signing"** na máquina do usuário (validade longa, sem conta Apple). A confiança para codeSign é aprovada pelo usuário no prompt do macOS. Ele é a identidade padrão de todas as instâncias. Um certificado Apple Development pode ser escolhido nas configurações. Ad-hoc é último recurso, com aviso de que as permissões não persistem. Nenhum certificado de quem desenvolve o Doppel é usado ou distribuído.
 - **Sidecars:** `doppel-launcher` e `doppel-cli` vão embutidos via `externalBin`. Há uma opção "Instalar comando `doppel` no terminal" (symlink em `~/.local/bin`).
 - **O próprio app:** nome exibido "Doppel for Claude" (`Doppel for Claude.app`).
 - **Ícone do Doppel:** desenho **original** (ex.: duas silhuetas/janelas sobrepostas), **sem** usar a estrela/logo do Claude. Os ícones das *instâncias* podem recolorir a estrela porque são gerados localmente a partir do Claude.app instalado do usuário, sem redistribuir o logo.
@@ -151,7 +151,7 @@ Repositório público `github.com/caianmeirelescm/claude-doppel`. Arquivos:
 - **`README.md` completo** (em inglês, com seção em português no final, como no repo de referência):
   1. o que é e por que existe (uma conta por instância, lado a lado) + screenshot/GIF;
   2. aviso: ferramenta não oficial, sem vínculo com a Anthropic, não redistribui o Claude (só copia e relança o app instalado);
-  3. requisitos: macOS 13+, Claude Desktop oficial instalado (link `claude.ai/download`), certificado de assinatura recomendado (Apple Development gratuito via Xcode, ou o certificado local criado pelo Doppel);
+  3. requisitos: macOS 13+, Claude Desktop oficial instalado (link `claude.ai/download`), assinatura feita pelo certificado local que o próprio Doppel cria (Apple Development opcional);
   4. **instalação:** baixar o `.dmg` da página de Releases; compilar do código (Rust, Node/pnpm, `pnpm tauri build`); instalar o comando `doppel` no terminal;
   5. **uso pela GUI:** primeira abertura, criar instância, nome e ícone, entrar na conta (fechar as outras por causa do `claude://`), permissões de privacidade, atualizações ao abrir (toggle), reconstruir, excluir;
   6. **uso pela CLI:** referência de todos os subcomandos com exemplos;
