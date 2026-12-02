@@ -36,6 +36,8 @@ pub enum Operation {
     RebuildOutdated,
     /// `adopt_instance`.
     Adopt,
+    /// `restore_kept_profile`.
+    Restore,
 }
 
 /// A build step started. The bar position is `index / (total - 1)`; the last step is `done`.

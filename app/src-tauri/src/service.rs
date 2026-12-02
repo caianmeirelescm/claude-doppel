@@ -11,7 +11,9 @@ use doppel_cli::inspect::{self, KEY_INSTANCE_ID, MAIN_BINARY, OFFICIAL_BUNDLE_ID
 use doppel_cli::ops::create::CreateRequest;
 use doppel_cli::ops::edit::{BadgeChange, ConfigDirChange as OpsConfigDirChange, EditRequest};
 use doppel_cli::ops::rebuild::{RebuildOptions, Selector};
-use doppel_cli::ops::{self, adopt, delete, doctor, edit, list, login, rebuild, settings, signing};
+use doppel_cli::ops::{
+    self, adopt, delete, doctor, edit, list, login, rebuild, restore, settings, signing,
+};
 use doppel_cli::{CliError, Context};
 use doppel_core::{
     BuildStep, ColorPair, DEFAULT_MAX_INSTANCES, IconKind, IconSpec, Instance, LocalSigningStatus,
@@ -23,10 +25,10 @@ use crate::error::{ApiError, ApiResult, ErrorCode};
 use crate::events::{BuildFailed, BuildFinished, BuildProgress, Event, EventSink, Operation};
 use crate::state::BaseIconCache;
 use crate::types::{
-    AppStatus, BaseInfo, BuildResult, ConfigDirChange, CreateInstanceRequest, DoctorReport,
-    EditInstanceRequest, InstanceList, InstanceRef, InstanceView, LoginPlan, LoginResult,
-    PresetInfo, QuitItem, RebuildItem, RebuildSummary, SettingsView, SetupSigningResult,
-    SigningIdentity, SigningStatus,
+    AppStatus, BaseInfo, BuildResult, ConfigDirChange, CreateInstanceRequest, DeleteResult,
+    DoctorReport, EditInstanceRequest, InstanceList, InstanceRef, InstanceView, KeptProfileView,
+    LoginPlan, LoginResult, PresetInfo, QuitItem, RebuildItem, RebuildSummary, SettingsView,
+    SetupSigningResult, SigningIdentity, SigningStatus,
 };
 
 /// Size of the live icon preview, in pixels.
@@ -409,9 +411,51 @@ pub fn rebuild_outdated(ctx: &Context, sink: &dyn EventSink) -> ApiResult<Rebuil
     Ok(RebuildSummary { items })
 }
 
-/// Deletes an instance: its app and, unless `keep_data`, its data (both go to the Trash).
-pub fn delete_instance(ctx: &Context, key: &str, keep_data: bool) -> ApiResult<()> {
-    delete::delete(ctx, key, keep_data)?;
+/// Deletes an instance: its app and, unless `keep_data`, its data (both go to the Trash). When the data is kept
+/// the instance is remembered and `restorable` says so (see [`restore_kept_profile`]).
+pub fn delete_instance(ctx: &Context, key: &str, keep_data: bool) -> ApiResult<DeleteResult> {
+    let outcome = delete::delete(ctx, key, keep_data)?;
+    Ok(DeleteResult {
+        data_kept: outcome.data_kept,
+        restorable: outcome.kept_profile.is_some(),
+    })
+}
+
+/// The instances that were deleted with their login and data kept, oldest first.
+pub fn list_kept_profiles(ctx: &Context) -> ApiResult<Vec<KeptProfileView>> {
+    Ok(restore::kept(ctx)?)
+}
+
+/// Registers a kept profile (`key` is its id, slug or name) as an instance again, with the same slug, bundle id
+/// and data folder, and builds it. `name` replaces the recorded name. Events as for [`create_instance`], keyed by
+/// `key`.
+pub fn restore_kept_profile(
+    ctx: &Context,
+    sink: &dyn EventSink,
+    key: &str,
+    name: Option<&str>,
+) -> ApiResult<BuildResult> {
+    let result = restore_inner(ctx, sink, key, name);
+    report(sink, key, Operation::Restore, result)
+}
+
+fn restore_inner(
+    ctx: &Context,
+    sink: &dyn EventSink,
+    key: &str,
+    name: Option<&str>,
+) -> ApiResult<BuildResult> {
+    let outcome = restore::restore(ctx, key, name, &mut progress(sink, key))?;
+    Ok(BuildResult {
+        instance: instance_view(ctx, &outcome.instance.id.to_string())?,
+        warnings: outcome.warnings,
+        rebuilt: true,
+    })
+}
+
+/// Drops a kept profile. Only the record goes: the data folder stays on disk.
+pub fn forget_kept_profile(ctx: &Context, key: &str) -> ApiResult<()> {
+    restore::forget(ctx, key)?;
     Ok(())
 }
 
@@ -616,6 +660,8 @@ pub fn preview_icon(ctx: &Context, cache: &BaseIconCache, spec: &IconSpec) -> Ap
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use base64::Engine as _;
     use doppel_core::{LocalSigningAction, Rgb, palette};
 
@@ -1051,12 +1097,13 @@ mod tests {
     }
 
     #[test]
-    fn edit_rebuilds_for_name_and_icon_but_not_for_store_only_changes() {
+    fn edit_rebuilds_for_name_icon_and_config_dir_but_not_for_the_update_check() {
         // Absolute on every platform (a bare `/cfg/work` gets a drive prefix on Windows).
         let config_dir = std::env::temp_dir().join("doppel-test-cfg-work");
         let env = Env::new();
         made(&env, "Work");
 
+        // The update check only lives in the store: no build, no progress.
         let sink = Recorder::default();
         let store_only = edit_instance(
             &env.ctx(),
@@ -1064,6 +1111,21 @@ mod tests {
             "work",
             EditInstanceRequest {
                 update_check: Some(false),
+                ..EditInstanceRequest::default()
+            },
+        )
+        .unwrap();
+        assert!(!store_only.rebuilt);
+        assert!(!store_only.instance.entry.update_check);
+        assert_eq!(sink.names(), ["build-finished"]);
+
+        // The Claude Code folder is also written into the app, so it rebuilds and reports progress.
+        let sink = Recorder::default();
+        let with_dir = edit_instance(
+            &env.ctx(),
+            &sink,
+            "work",
+            EditInstanceRequest {
                 claude_config_dir: ConfigDirChange::Set {
                     path: config_dir.display().to_string(),
                 },
@@ -1071,13 +1133,17 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(!store_only.rebuilt);
-        assert!(!store_only.instance.entry.update_check);
+        assert!(with_dir.rebuilt);
         assert_eq!(
-            store_only.instance.entry.claude_config_dir.as_deref(),
+            with_dir.instance.entry.claude_config_dir.as_deref(),
             Some(config_dir.as_path())
         );
-        assert_eq!(sink.names(), ["build-finished"]);
+        assert!(
+            sink.names().contains(&"build-progress"),
+            "{:?}",
+            sink.names()
+        );
+        assert_eq!(env.events(), ["build Work", "build Work"]);
 
         // The same icon sent back changes nothing, a new color rebuilds.
         let same = EditInstanceRequest {
@@ -1311,7 +1377,9 @@ mod tests {
         made(&env, "Work");
         open_instance(&env.ctx(), "work").unwrap();
         quit_instance(&env.ctx(), "Work").unwrap();
-        delete_instance(&env.ctx(), "work", true).unwrap();
+        let deleted = delete_instance(&env.ctx(), "work", true).unwrap();
+        assert!(deleted.data_kept);
+        assert!(!deleted.restorable, "no data folder was ever created");
         assert_eq!(
             env.events(),
             [
@@ -1330,6 +1398,106 @@ mod tests {
             open_instance(&env.ctx(), "work").unwrap_err().code,
             ErrorCode::NotFound
         );
+    }
+
+    /// Creates an instance, gives it a data folder and deletes it keeping the data.
+    fn deleted_keeping_data(env: &Env, name: &str) -> doppel_core::Instance {
+        let instance = env
+            .ctx()
+            .store
+            .find(&made(env, name).instance.entry.id)
+            .unwrap();
+        fs::create_dir_all(&instance.data_dir).unwrap();
+        fs::write(instance.data_dir.join("session"), "login").unwrap();
+        let deleted = delete_instance(&env.ctx(), &instance.slug, true).unwrap();
+        assert!(deleted.restorable);
+        instance
+    }
+
+    #[test]
+    fn a_deleted_instance_with_kept_data_can_be_listed_restored_and_forgotten() {
+        let env = Env::new();
+        let before = deleted_keeping_data(&env, "Work");
+        deleted_keeping_data(&env, "Play");
+
+        let kept = list_kept_profiles(&env.ctx()).unwrap();
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0].slug, "work");
+        assert!(kept[0].data_exists);
+        assert_eq!(kept[0].data_dir, before.data_dir);
+        assert!(list_instances(&env.ctx()).unwrap().instances.is_empty());
+
+        let sink = Recorder::default();
+        let restored = restore_kept_profile(&env.ctx(), &sink, "work", None).unwrap();
+        assert!(restored.rebuilt);
+        let entry = &restored.instance.entry;
+        assert_eq!(entry.slug, before.slug);
+        assert_eq!(entry.bundle_id, before.bundle_id);
+        assert_eq!(entry.data_dir, before.data_dir);
+        let names = sink.names();
+        assert_eq!(names.last(), Some(&"build-finished"), "{names:?}");
+        assert!(names.contains(&"build-progress"), "{names:?}");
+        let finished = sink.0.lock().unwrap();
+        let Some(Event::Finished(done)) = finished.last() else {
+            panic!("build-finished expected")
+        };
+        assert_eq!(done.operation, Operation::Restore);
+        assert_eq!(done.instance_key, "work");
+        drop(finished);
+        assert_eq!(list_kept_profiles(&env.ctx()).unwrap().len(), 1);
+        assert_eq!(list_instances(&env.ctx()).unwrap().instances.len(), 1);
+
+        forget_kept_profile(&env.ctx(), "play").unwrap();
+        assert!(list_kept_profiles(&env.ctx()).unwrap().is_empty());
+        assert!(
+            before.data_dir.join("session").is_file(),
+            "restoring and forgetting never touch the data"
+        );
+        assert_eq!(
+            forget_kept_profile(&env.ctx(), "play").unwrap_err().code,
+            ErrorCode::NotFound
+        );
+    }
+
+    #[test]
+    fn a_failed_restore_reports_the_failure_and_keeps_the_profile() {
+        let env = Env::new();
+        deleted_keeping_data(&env, "Work");
+        env.log.lock().unwrap().fail_builds = true;
+        let sink = Recorder::default();
+        let error = restore_kept_profile(&env.ctx(), &sink, "work", None).unwrap_err();
+        assert!(error.message.contains("failed on purpose"), "{error}");
+        assert_eq!(sink.names().last(), Some(&"build-failed"));
+        assert_eq!(list_kept_profiles(&env.ctx()).unwrap().len(), 1);
+        assert!(list_instances(&env.ctx()).unwrap().instances.is_empty());
+    }
+
+    #[test]
+    fn restore_maps_its_refusals_to_api_errors() {
+        let env = Env::new();
+        let before = deleted_keeping_data(&env, "Work");
+        let unknown =
+            restore_kept_profile(&env.ctx(), &Recorder::default(), "nope", None).unwrap_err();
+        assert_eq!(unknown.code, ErrorCode::NotFound);
+
+        let bad_name =
+            restore_kept_profile(&env.ctx(), &Recorder::default(), "work", Some("Claude"))
+                .unwrap_err();
+        assert_eq!(bad_name.code, ErrorCode::Invalid);
+
+        fs::remove_dir_all(&before.data_dir).unwrap();
+        let kept = list_kept_profiles(&env.ctx()).unwrap();
+        assert!(!kept[0].data_exists);
+        let missing =
+            restore_kept_profile(&env.ctx(), &Recorder::default(), "work", None).unwrap_err();
+        assert_eq!(missing.code, ErrorCode::Invalid);
+        assert!(missing.message.contains("data folder"), "{missing}");
+        assert_eq!(list_kept_profiles(&env.ctx()).unwrap().len(), 1);
+
+        let no_claude = Env::with_base(None);
+        let error =
+            restore_kept_profile(&no_claude.ctx(), &Recorder::default(), "work", None).unwrap_err();
+        assert_eq!(error.code, ErrorCode::ClaudeMissing);
     }
 
     #[test]

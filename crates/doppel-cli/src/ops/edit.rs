@@ -1,10 +1,11 @@
 //! `doppel edit`: change an instance, rebuilding it only when something inside the app changed.
 //!
-//! The name and the icon live in the app bundle, so changing them rebuilds. The update-check toggle and the
-//! Claude config directory live in the store (the launcher reads them at every start), so changing them only
-//! updates the store. A rename builds the app under the new name first and moves the old app to the Trash only
-//! after the new one is verified; slug, bundle id and data directory never change, so the login and the privacy
-//! permissions survive.
+//! The name, the icon and the Claude config directory are written into the app bundle (the launcher keeps the
+//! folder in its `Info.plist` as a fallback for when the store cannot be read, so it must always match the
+//! store), so changing any of them rebuilds. The update-check toggle only lives in the store (the launcher reads
+//! it at every start), so changing it only updates the store. A rename builds the app under the new name first
+//! and moves the old app to the Trash only after the new one is verified; slug, bundle id and data directory
+//! never change, so the login and the privacy permissions survive.
 
 use std::path::{Path, PathBuf};
 
@@ -103,13 +104,13 @@ pub fn edit(
 
     let name_changed = new_name.as_ref().is_some_and(|n| *n != old.name);
     let icon_changed = request.icon.is_some() || new_icon != old.icon;
+    let config_dir_changed = new_config_dir != old.claude_config_dir;
     let update_check = request.update_check.unwrap_or(old.update_check);
-    let store_only_changed =
-        update_check != old.update_check || new_config_dir != old.claude_config_dir;
-    if !name_changed && !icon_changed && !store_only_changed {
+    let store_only_changed = update_check != old.update_check;
+    if !name_changed && !icon_changed && !config_dir_changed && !store_only_changed {
         return Err(CliError::invalid("nothing to change"));
     }
-    let rebuild = name_changed || icon_changed;
+    let rebuild = name_changed || icon_changed || config_dir_changed;
     if rebuild {
         ctx.require_base()?;
     }
@@ -283,7 +284,7 @@ mod tests {
     }
 
     #[test]
-    fn toggling_update_check_or_the_config_dir_does_not_rebuild() {
+    fn toggling_update_check_does_not_rebuild() {
         let env = Env::new();
         made(&env, "Work");
         let outcome = edit(
@@ -291,7 +292,6 @@ mod tests {
             "Work",
             EditRequest {
                 update_check: Some(false),
-                claude_config_dir: ConfigDirChange::Set("/cfg/work".into()),
                 ..EditRequest::default()
             },
             &mut |_| panic!("no build expected"),
@@ -300,10 +300,36 @@ mod tests {
         assert!(!outcome.rebuilt);
         assert!(!outcome.instance.update_check);
         assert_eq!(env.events(), ["build Work"], "only the creation built");
-        let stored = env.ctx.store.find("work").unwrap();
+        assert!(!env.ctx.store.find("work").unwrap().update_check);
+    }
+
+    #[test]
+    fn changing_the_config_dir_rebuilds_so_the_plist_matches_the_store() {
+        // Absolute on every platform (a bare `/cfg/work` gets a drive prefix on Windows).
+        let config_dir = std::env::temp_dir().join("doppel-test-cfg-work");
+        let env = Env::new();
+        made(&env, "Work");
+        let mut steps = 0;
+        let outcome = edit(
+            &env.ctx,
+            "Work",
+            EditRequest {
+                claude_config_dir: ConfigDirChange::Set(config_dir.clone()),
+                ..EditRequest::default()
+            },
+            &mut |_| steps += 1,
+        )
+        .unwrap();
+        assert!(outcome.rebuilt, "the folder is also written into the app");
+        assert!(steps > 0, "progress is reported");
         assert_eq!(
-            stored.claude_config_dir.as_deref(),
-            Some(Path::new("/cfg/work"))
+            outcome.instance.claude_config_dir.as_deref(),
+            Some(config_dir.as_path())
+        );
+        assert_eq!(
+            env.events(),
+            ["build Work", "build Work"],
+            "rebuilt in place, no second app to trash"
         );
 
         let cleared = edit(
@@ -316,7 +342,79 @@ mod tests {
             &mut |_| {},
         )
         .unwrap();
+        assert!(cleared.rebuilt);
         assert_eq!(cleared.instance.claude_config_dir, None);
+        assert_eq!(env.events().len(), 3);
+
+        // Setting the folder it already has is not a change.
+        let same = edit(
+            &env.ctx,
+            "work",
+            EditRequest {
+                claude_config_dir: ConfigDirChange::Clear,
+                ..EditRequest::default()
+            },
+            &mut |_| panic!("no build expected"),
+        )
+        .unwrap_err();
+        assert!(same.to_string().contains("nothing to change"), "{same}");
+    }
+
+    #[test]
+    fn a_failed_config_dir_rebuild_restores_the_store() {
+        let config_dir = std::env::temp_dir().join("doppel-test-cfg-work");
+        let env = Env::new();
+        let before = made(&env, "Work");
+        env.log.lock().unwrap().fail_builds = true;
+        let err = edit(
+            &env.ctx,
+            "Work",
+            EditRequest {
+                claude_config_dir: ConfigDirChange::Set(config_dir),
+                ..EditRequest::default()
+            },
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("failed on purpose"), "{err}");
+        assert_eq!(env.ctx.store.find("work").unwrap(), before);
+    }
+
+    #[test]
+    fn changing_the_config_dir_needs_the_claude_app_like_any_rebuild() {
+        let env = Env::with_base(None);
+        // Register without building: the base app is missing.
+        env.ctx
+            .store
+            .add(doppel_core::NewInstance {
+                name: "Work".into(),
+                icon: IconSpec::default(),
+                update_check: None,
+                claude_config_dir: None,
+                placement: doppel_core::Placement::Derived {
+                    app_path: env.ctx.apps_dir.join("Work.app"),
+                    data_root: env.ctx.data_root.clone(),
+                },
+            })
+            .unwrap();
+        let err = edit(
+            &env.ctx,
+            "Work",
+            EditRequest {
+                claude_config_dir: ConfigDirChange::Set(
+                    std::env::temp_dir().join("doppel-test-cfg-work"),
+                ),
+                ..EditRequest::default()
+            },
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert!(matches!(err, CliError::BaseMissing), "{err}");
+        assert_eq!(
+            env.ctx.store.find("work").unwrap().claude_config_dir,
+            None,
+            "nothing was saved"
+        );
     }
 
     #[test]

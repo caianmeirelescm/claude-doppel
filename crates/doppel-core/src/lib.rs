@@ -19,8 +19,8 @@ pub mod version;
 
 pub use error::{Error, NameError, Result};
 pub use model::{
-    ColorPair, DEFAULT_MAX_INSTANCES, IconKind, IconSpec, Instance, MAX_INSTANCES_CEILING,
-    NewInstance, Placement, Rgb, Settings, SigningChoice, palette,
+    ColorPair, DEFAULT_MAX_INSTANCES, IconKind, IconSpec, Instance, KeptProfile,
+    MAX_INSTANCES_CEILING, NewInstance, Placement, Rgb, Settings, SigningChoice, palette,
 };
 pub use platform::{
     BaseApp, BuildOptions, BuildOutcome, BuildStep, InstanceStrategy, LocalSigningAction,

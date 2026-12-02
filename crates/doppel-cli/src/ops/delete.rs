@@ -1,6 +1,6 @@
 //! `doppel delete`: remove an instance, its app and (unless kept) its data.
 
-use doppel_core::Instance;
+use doppel_core::{Instance, KeptProfile};
 
 use crate::context::Context;
 use crate::error::Result;
@@ -13,21 +13,34 @@ pub struct DeleteOutcome {
     pub instance: Instance,
     /// Whether the data directory was kept.
     pub data_kept: bool,
+    /// The record that lets the instance be restored with `doppel restore`: set when the data directory was kept
+    /// and exists (an instance that never started has no data to keep).
+    pub kept_profile: Option<KeptProfile>,
 }
 
 /// Deletes the instance identified by `key` (id, slug or name).
 ///
 /// The app (and the data directory unless `keep_data`) goes to the Trash through the platform backend. The
 /// store entry is removed only after that succeeded, so a refusal (for example because the instance is
-/// running) leaves everything as it was.
+/// running) leaves everything as it was. When the data is kept, the instance is recorded as a kept profile in the
+/// same store write, so it can be restored later with the same slug, bundle id and data directory.
 pub fn delete(ctx: &Context, key: &str, keep_data: bool) -> Result<DeleteOutcome> {
     let instance = ctx.store.find(key)?;
     ctx.platform().delete(&instance, keep_data)?;
-    ctx.store.remove(instance.id)?;
-    icon::discard_managed(&ctx.home_dir(), &instance.icon);
+    let kept_profile = if keep_data && instance.data_dir.symlink_metadata().is_ok() {
+        Some(ctx.store.remove_keeping_profile(instance.id)?.1)
+    } else {
+        ctx.store.remove(instance.id)?;
+        None
+    };
+    // A kept profile still needs its icon image to be restored.
+    if kept_profile.is_none() {
+        icon::discard_managed(&ctx.home_dir(), &instance.icon);
+    }
     Ok(DeleteOutcome {
         instance,
         data_kept: keep_data,
+        kept_profile,
     })
 }
 

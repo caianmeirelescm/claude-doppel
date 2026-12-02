@@ -3,6 +3,7 @@
 
 use crate::ops::doctor::{Check, CheckStatus, DoctorReport};
 use crate::ops::list::ListReport;
+use crate::ops::restore::KeptEntry;
 use crate::ops::settings::SettingsView;
 use crate::ops::signing::SigningView;
 use doppel_core::LocalSigningStatus;
@@ -75,6 +76,30 @@ pub fn list(report: &ListReport) -> String {
         ],
         &rows,
     )
+}
+
+/// The table `doppel list --kept` prints.
+#[must_use]
+pub fn kept(entries: &[KeptEntry]) -> String {
+    if entries.is_empty() {
+        return "No deleted instances to restore. (Deleting an instance with its data kept makes it show up here.)"
+            .to_owned();
+    }
+    let rows: Vec<Vec<String>> = entries
+        .iter()
+        .map(|e| {
+            let data = if e.data_exists {
+                e.data_dir.display().to_string()
+            } else {
+                format!(
+                    "{} (data folder missing, forget only)",
+                    e.data_dir.display()
+                )
+            };
+            vec![e.name.clone(), e.slug.clone(), e.deleted_at.clone(), data]
+        })
+        .collect();
+    table(&["NAME", "SLUG", "DELETED", "DATA FOLDER"], &rows)
 }
 
 fn marker(status: CheckStatus) -> &'static str {

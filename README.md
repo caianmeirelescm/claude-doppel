@@ -175,9 +175,15 @@ turning it off does not break the signature.
 
 - **Edit** changes the name, icon, badge, update check and Claude Code folder. Renaming changes only the displayed
   name and the app's file name. The data folder, bundle id and signature identity stay the same, so your login and
-  permissions are kept. Changing the name or icon rebuilds the instance, which requires it to be closed.
-- **Delete** moves the app to the Trash. Choose whether the login and data folder go to the Trash too. Keeping the
-  data lets you create the instance again later and find yourself still signed in.
+  permissions are kept. Changing the name, the icon or the Claude Code folder rebuilds the instance (the folder is
+  also written into the app), which requires it to be closed. The update check is the only setting that changes
+  without a rebuild.
+- **Delete** moves the app to the Trash. Choose whether the login and data folder go to the Trash too. When you keep
+  the data, Doppel remembers the instance: open **New instance ▾ → Restore a deleted instance…** to bring it back
+  with the same bundle id and data folder, so you are still signed in and macOS keeps its privacy permissions.
+  (Creating a new instance with the same name does not reuse that data: it gets a fresh folder, such as
+  `Claude-work-2`.) **Forget** removes an entry from that list without touching its data folder, which stays on
+  disk. If the data folder is gone, the entry can only be forgotten.
 - **Import an existing copy** (Settings or the menu next to **New instance**) takes over a hand-made copy of Claude
   (a `Claude.app` with a wrapper script and its own data folder), keeps its login and data, and rebuilds it with the
   Doppel launcher. The same as `doppel adopt`.
@@ -196,6 +202,8 @@ Commands:
   edit      Change an instance (name, icon, update check, Claude config directory)
   rebuild   Rebuild instances from the installed Claude app (after Claude updates)
   delete    Delete an instance: its app and, unless kept, its data
+  restore   Bring back an instance that was deleted with its login and data kept (see `list --kept`)
+  forget    Drop the record of a deleted instance whose data was kept (the data stays on disk)
   adopt     Import a hand-made copy of Claude as an instance and rebuild it with the launcher
   open      Open an instance
   quit      Quit an instance
@@ -208,10 +216,13 @@ Commands:
 | Command                                                | What it does                                                                                         |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
 | `doppel list [--json]`                                 | Lists instances with version and status. `--json` is a stable format for scripts.                    |
+| `doppel list --kept [--json]`                          | Lists deleted instances whose login and data were kept and that `doppel restore` can bring back.     |
 | `doppel create --name <NAME> [icon] [options]`         | Creates and builds an instance.                                                                      |
 | `doppel edit <INSTANCE> [options]`                     | Renames or re-icons an instance, toggles its update check, sets its Claude Code folder.              |
 | `doppel rebuild <INSTANCE> \| --all \| --outdated`     | Rebuilds from the installed Claude. `--launch` waits for it to quit, rebuilds and reopens it.        |
 | `doppel delete <INSTANCE> [--keep-data] [-y]`          | Moves the app (and unless `--keep-data`, the data) to the Trash. Asks first unless `-y`.             |
+| `doppel restore <DELETED> [--name <NAME>]`             | Brings back a deleted instance (id, slug or name) with the same bundle id and data folder, and builds it. `--name` picks another name if the old one is taken. |
+| `doppel forget <DELETED>`                              | Drops the record of a deleted instance. The data folder is not touched and stays on disk.            |
 | `doppel adopt <APP> [--name <NAME>]`                   | Imports a hand-made copy of Claude and rebuilds it with the launcher.                                |
 | `doppel open <INSTANCE>` / `doppel quit <INSTANCE>`    | Opens or quits an instance.                                                                          |
 | `doppel login <INSTANCE> [-y]`                         | Quits the other Claude apps and opens only this instance, for the `claude://` sign-in.               |
@@ -245,6 +256,8 @@ doppel login Personal                                 # quits other Claude apps,
 doppel edit Work --name "Work (Acme)"                 # keeps login and permissions
 doppel rebuild --outdated                             # after Claude updated
 doppel delete Personal --keep-data -y
+doppel list --kept                                    # deleted instances that can come back
+doppel restore Personal                               # same login, same permissions
 doppel doctor --json
 ```
 

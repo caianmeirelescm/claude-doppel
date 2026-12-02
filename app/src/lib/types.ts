@@ -174,6 +174,29 @@ export interface BuildResult {
   rebuilt: boolean;
 }
 
+/** Answer of `delete_instance`. */
+export interface DeleteResult {
+  data_kept: boolean;
+  /** The instance was remembered and can be brought back with `restore_kept_profile`. */
+  restorable: boolean;
+}
+
+/** A deleted instance whose login and data folder were kept (`doppel list --kept --json`). */
+export interface KeptProfile {
+  id: string;
+  name: string;
+  slug: string;
+  bundle_id: string;
+  data_dir: string;
+  /** `false`: the folder is gone, so the profile can only be forgotten. */
+  data_exists: boolean;
+  icon: IconSpec;
+  claude_config_dir: string | null;
+  update_check: boolean;
+  /** RFC 3339, UTC. */
+  deleted_at: string;
+}
+
 export interface RebuildItem {
   id: string;
   name: string;
@@ -270,7 +293,7 @@ export type BuildStep =
   | "done";
 
 export type Operation =
-  "create" | "edit" | "rebuild" | "rebuild_outdated" | "adopt";
+  "create" | "edit" | "rebuild" | "rebuild_outdated" | "adopt" | "restore";
 
 /**
  * `build-progress`. The key is the one the command was called with: the requested name for

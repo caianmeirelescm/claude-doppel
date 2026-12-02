@@ -9,6 +9,7 @@
   import InstanceForm from "./components/InstanceForm.svelte";
   import InstanceGrid from "./components/InstanceGrid.svelte";
   import LoginDialog from "./components/LoginDialog.svelte";
+  import RestoreDialog from "./components/RestoreDialog.svelte";
   import SettingsPage from "./components/SettingsPage.svelte";
   import Toasts from "./components/Toasts.svelte";
   import Toolbar from "./components/Toolbar.svelte";
@@ -145,6 +146,8 @@
       <LoginDialog instance={dialog.instance} onclose={closeDialog} />
     {:else if dialog.type === "import"}
       <ImportDialog path={dialog.path} onclose={closeDialog} />
+    {:else if dialog.type === "restore"}
+      <RestoreDialog onclose={closeDialog} />
     {/if}
   {/if}
 {/if}

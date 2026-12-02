@@ -188,10 +188,15 @@ configuração que controla a verificação fica fora do bundle do app, então d
 
 - **Edit** muda o nome, o ícone, o badge, a verificação de atualização e a pasta do Claude Code. Renomear muda só o
   nome exibido e o nome do arquivo do app. A pasta de dados, o bundle id e a identidade de assinatura continuam os
-  mesmos, então seu login e suas permissões são mantidos. Mudar o nome ou o ícone faz o rebuild da instância, o que
-  exige que ela esteja fechada.
-- **Delete** move o app para a Lixeira. Escolha se o login e a pasta de dados também vão para a Lixeira. Manter os
-  dados permite criar a instância de novo mais tarde e continuar com o login ativo.
+  mesmos, então seu login e suas permissões são mantidos. Mudar o nome, o ícone ou a pasta do Claude Code faz o
+  rebuild da instância (a pasta também é gravada no app), o que exige que ela esteja fechada. A verificação de
+  atualização é a única configuração que muda sem rebuild.
+- **Delete** move o app para a Lixeira. Escolha se o login e a pasta de dados também vão para a Lixeira. Quando você
+  mantém os dados, o Doppel lembra da instância: abra **New instance ▾ → Restore a deleted instance…** para trazê-la
+  de volta com o mesmo bundle id e a mesma pasta de dados, então você continua com o login ativo e o macOS mantém as
+  permissões de privacidade. (Criar uma instância nova com o mesmo nome não reaproveita esses dados: ela ganha uma
+  pasta nova, como `Claude-work-2`.) **Forget** remove uma entrada dessa lista sem tocar na pasta de dados, que
+  continua no disco. Se a pasta de dados sumiu, a entrada só pode ser esquecida.
 - **Import an existing copy** (em Settings ou no menu ao lado de **New instance**) assume uma cópia feita à mão do
   Claude (um `Claude.app` com um script wrapper e a própria pasta de dados), mantém o login e os dados dela e faz
   o rebuild com o launcher do Doppel. É o mesmo que `doppel adopt`.
@@ -210,6 +215,8 @@ Commands:
   edit      Change an instance (name, icon, update check, Claude config directory)
   rebuild   Rebuild instances from the installed Claude app (after Claude updates)
   delete    Delete an instance: its app and, unless kept, its data
+  restore   Bring back an instance that was deleted with its login and data kept (see `list --kept`)
+  forget    Drop the record of a deleted instance whose data was kept (the data stays on disk)
   adopt     Import a hand-made copy of Claude as an instance and rebuild it with the launcher
   open      Open an instance
   quit      Quit an instance
@@ -222,10 +229,13 @@ Commands:
 | Comando | O que faz |
 | ------- | --------- |
 | `doppel list [--json]` | Lista as instâncias com versão e status. `--json` é um formato estável para scripts. |
+| `doppel list --kept [--json]` | Lista as instâncias excluídas cujo login e dados foram mantidos e que o `doppel restore` pode trazer de volta. |
 | `doppel create --name <NAME> [icon] [options]` | Cria e faz o build de uma instância. |
 | `doppel edit <INSTANCE> [options]` | Renomeia ou troca o ícone de uma instância, liga ou desliga a verificação de atualização e define a pasta do Claude Code dela. |
 | `doppel rebuild <INSTANCE> \| --all \| --outdated` | Faz o rebuild a partir do Claude instalado. `--launch` espera a instância fechar, faz o rebuild e a abre de novo. |
 | `doppel delete <INSTANCE> [--keep-data] [-y]` | Move o app (e, sem `--keep-data`, os dados) para a Lixeira. Pergunta antes, a menos que use `-y`. |
+| `doppel restore <DELETED> [--name <NAME>]` | Traz de volta uma instância excluída (id, slug ou nome) com o mesmo bundle id e a mesma pasta de dados, e faz o build. `--name` escolhe outro nome se o antigo estiver em uso. |
+| `doppel forget <DELETED>` | Remove o registro de uma instância excluída. A pasta de dados não é tocada e continua no disco. |
 | `doppel adopt <APP> [--name <NAME>]` | Importa uma cópia do Claude feita à mão e faz o rebuild dela com o launcher. |
 | `doppel open <INSTANCE>` / `doppel quit <INSTANCE>` | Abre ou fecha uma instância. |
 | `doppel login <INSTANCE> [-y]` | Fecha os outros apps Claude e abre só esta instância, para o login via `claude://`. |
@@ -259,6 +269,8 @@ doppel login Personal                                 # quits other Claude apps,
 doppel edit Work --name "Work (Acme)"                 # keeps login and permissions
 doppel rebuild --outdated                             # after Claude updated
 doppel delete Personal --keep-data -y
+doppel list --kept                                    # deleted instances that can come back
+doppel restore Personal                               # same login, same permissions
 doppel doctor --json
 ```
 

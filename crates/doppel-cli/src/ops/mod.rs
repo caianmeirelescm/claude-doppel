@@ -19,6 +19,7 @@ pub mod edit;
 pub mod list;
 pub mod login;
 pub mod rebuild;
+pub mod restore;
 pub mod settings;
 pub mod signing;
 

@@ -150,6 +150,15 @@ pub struct BuildResult {
     pub rebuilt: bool,
 }
 
+/// The answer of `delete_instance`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeleteResult {
+    /// Whether the data folder was kept.
+    pub data_kept: bool,
+    /// Whether the instance can be brought back with `restore_kept_profile`: the data was kept and exists.
+    pub restorable: bool,
+}
+
 /// The outcome for one instance of `rebuild_outdated`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RebuildItem {
@@ -225,6 +234,9 @@ pub struct PresetInfo {
 
 /// The answer of `doctor`.
 pub use doppel_cli::ops::doctor::DoctorReport;
+/// A deleted instance whose login and data were kept: the answer of `list_kept_profiles` (the same row as
+/// `doppel list --kept --json`).
+pub use doppel_cli::ops::restore::KeptEntry as KeptProfileView;
 /// The answer of `get_settings` and `set_setting`.
 pub use doppel_cli::ops::settings::SettingsView;
 /// A code-signing identity of the keychain.
