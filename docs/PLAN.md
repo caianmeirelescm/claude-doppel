@@ -1,5 +1,7 @@
 # Doppel for Claude — gerenciador de instâncias do Claude Desktop
 
+> **Status (2026-12-02):** implementado na branch `feature/doppel-plan` — marcos M0 a M6 (inclusive empacotamento, instalação do comando `doppel` e workflow de release). Pendente: verificação de ponta a ponta do Cowork e do passo de confiança do certificado numa máquina real, Developer ID/notarização, Windows e Linux (M7/M8). O primeiro release ainda não foi publicado.
+
 ## Context
 
 Hoje o Claude Desktop não suporta várias contas. Montamos à mão o "Claude Personal": uma cópia do `Claude.app` com wrapper `--user-data-dir`, bundle id próprio, ícone recolorido e assinatura com o certificado Apple Development. A assinatura é necessária para as permissões de privacidade (TCC) ficarem salvas. Tudo isso vive num script (`~/.local/bin/rebuild-claude-personal` + `~/.local/share/claude-personal/recolor.swift`).
