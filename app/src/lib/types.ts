@@ -80,6 +80,27 @@ export interface SetupSigningResult {
   signing: SigningStatus;
 }
 
+/** What `~/.local/bin/doppel` is (the "install the doppel command" feature). */
+export type CliLinkState =
+  | { state: "not_installed" }
+  | { state: "installed" }
+  | { state: "points_elsewhere"; target: string }
+  | { state: "blocked" };
+
+/** Answer of `cli_install_status`, `install_cli` and `uninstall_cli`. */
+export interface CliInstallStatus {
+  /** This copy of the app ships `doppel` and runs from a stable place. */
+  available: boolean;
+  unavailable_reason: string | null;
+  /** Written with `~` for the home folder. */
+  link_path: string;
+  bin_dir: string;
+  target: string | null;
+  link: CliLinkState;
+  /** The folder is on the PATH of a new terminal (best effort). */
+  on_path: boolean;
+}
+
 /** Answer of `get_status` and payload of the `base-app-changed` event. */
 export interface AppStatus {
   app_version: string;

@@ -263,6 +263,29 @@ export const strings = {
     saveFailed: "The setting could not be saved.",
   },
 
+  cli: {
+    title: "Terminal command",
+    lead: "Install the `doppel` command so you can manage instances from a terminal.",
+    install: "Install `doppel` command",
+    replace: "Replace the link",
+    remove: "Remove",
+    working: "Working…",
+    installed: (path: string) => `Installed: ${path} points to this app.`,
+    notInstalled: (path: string) =>
+      `Not installed. This creates the link ${path}.`,
+    elsewhere: (target: string) => `The link points somewhere else: ${target}`,
+    blocked:
+      "A file named doppel already exists there and is not a link. Doppel will not overwrite it.",
+    done: "The `doppel` command is installed.",
+    removed: "The `doppel` command was removed.",
+    replaced: "The `doppel` command now points to this app.",
+    pathTitle: (dir: string) => `${dir} may not be on your PATH`,
+    pathHint:
+      "If the terminal says “command not found”, add this line to ~/.zshrc and open a new terminal:",
+    pathLine: 'export PATH="$HOME/.local/bin:$PATH"',
+    unavailable: "The command is not available in this copy of the app.",
+  },
+
   signingSetup: {
     heading: "Doppel Local Signing",
     ready: "Ready",

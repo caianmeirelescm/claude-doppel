@@ -8,8 +8,10 @@
 //! * [`types`]: what commands take and return;
 //! * [`events`]: `build-progress`, `build-finished`, `build-failed`, `base-app-changed`;
 //! * [`state`]: the build lock, the context factory and the icon cache;
-//! * [`watcher`]: notices Claude Desktop being installed or removed.
+//! * [`watcher`]: notices Claude Desktop being installed or removed;
+//! * [`cli_install`]: the "install the `doppel` command in the terminal" symlink.
 
+pub mod cli_install;
 pub mod commands;
 pub mod error;
 pub mod events;
@@ -72,6 +74,9 @@ pub fn run() {
             commands::signing_identities,
             commands::signing_status,
             commands::setup_local_signing,
+            commands::cli_install_status,
+            commands::install_cli,
+            commands::uninstall_cli,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Doppel for Claude");
