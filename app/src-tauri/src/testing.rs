@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use doppel_cli::{Context, PlatformFactory};
 use doppel_core::{
-    BaseApp, BuildOptions, BuildOutcome, BuildStep, Error, Instance, InstanceStrategy, Platform,
+    BaseApp, BuildOptions, BuildOutcome, BuildStep, Error, Instance, InstanceStrategy,
+    LocalSigningAction, LocalSigningOutcome, LocalSigningSetup, LocalSigningStatus, Platform,
     ProgressFn, Result as CoreResult, SigningIdentity, Store, Version,
 };
 
@@ -20,6 +21,10 @@ pub struct Log {
     pub running: Vec<PathBuf>,
     pub fail_builds: bool,
     pub identities: Vec<SigningIdentity>,
+    /// State of the local certificate; `None` means "missing".
+    pub local_signing: Option<LocalSigningStatus>,
+    /// Make the setup fail with this message (the user cancelled the dialog, ...).
+    pub setup_error: Option<String>,
 }
 
 /// A [`Platform`] that builds empty folders.
@@ -99,6 +104,52 @@ impl Platform for Fake {
     }
     fn signing_identities(&self) -> CoreResult<Vec<SigningIdentity>> {
         Ok(self.log.lock().unwrap().identities.clone())
+    }
+    fn local_signing_status(&self) -> CoreResult<LocalSigningStatus> {
+        Ok(self
+            .log
+            .lock()
+            .unwrap()
+            .local_signing
+            .clone()
+            .unwrap_or(LocalSigningStatus::Missing))
+    }
+    fn setup_local_signing(&self, options: &LocalSigningSetup) -> CoreResult<LocalSigningOutcome> {
+        let mut log = self.log.lock().unwrap();
+        log.events
+            .push(format!("setup signing renew={}", options.renew));
+        if let Some(message) = &log.setup_error {
+            return Err(Error::Platform(message.clone()));
+        }
+        let current = log
+            .local_signing
+            .clone()
+            .unwrap_or(LocalSigningStatus::Missing);
+        let ready = |sha1: &str| LocalSigningStatus::Present {
+            sha1: sha1.to_owned(),
+            expires: Some("2046-12-02".to_owned()),
+        };
+        let (action, status) = match current {
+            LocalSigningStatus::Missing => (LocalSigningAction::Created, ready(&"AB".repeat(20))),
+            LocalSigningStatus::Untrusted { sha1 } => {
+                (LocalSigningAction::TrustRepaired, ready(&sha1))
+            }
+            LocalSigningStatus::Expiring { .. } if options.renew => {
+                (LocalSigningAction::Renewed, ready(&"CD".repeat(20)))
+            }
+            other => (LocalSigningAction::AlreadyReady, other),
+        };
+        log.local_signing = Some(status.clone());
+        // The identity becomes visible to `find-identity -v` once it is trusted.
+        if status.is_usable() {
+            let sha1 = status.sha1().unwrap_or_default().to_owned();
+            log.identities.retain(|i| i.name != "Doppel Local Signing");
+            log.identities.push(SigningIdentity {
+                name: "Doppel Local Signing".to_owned(),
+                sha1,
+            });
+        }
+        Ok(LocalSigningOutcome { action, status })
     }
 }
 

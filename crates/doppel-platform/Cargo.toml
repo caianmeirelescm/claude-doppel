@@ -14,9 +14,13 @@ doppel-core.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 doppel-icons.workspace = true
 libc = "0.2.191"
+p12 = "0.6.3"
 plist = "1.8.0"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+sha1 = "0.10"
 sysinfo = { version = "0.36.1", default-features = false, features = ["system"] }
 tempfile = "3.27.0"
+time = { version = "0.3", default-features = false, features = ["std"] }
 trash = "5.2.9"
 
 [dev-dependencies]

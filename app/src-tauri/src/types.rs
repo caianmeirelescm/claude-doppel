@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use doppel_cli::ops::list::ListEntry;
-use doppel_core::IconSpec;
+use doppel_core::{IconSpec, LocalSigningAction, LocalSigningStatus};
 use serde::{Deserialize, Serialize};
 
 /// The official Claude app that instances are built from.
@@ -26,10 +26,21 @@ pub struct SigningStatus {
     pub choice: String,
     /// Whether a build can be signed right now (an ad-hoc choice is always "ready", with a warning).
     pub ready: bool,
-    /// Whether the "Doppel Local Signing" identity exists in the keychain.
+    /// Whether the "Doppel Local Signing" identity exists in the keychain (trusted or not).
     pub local_identity_exists: bool,
+    /// State of the "Doppel Local Signing" certificate: `missing`, `present`, `untrusted` or `expiring`.
+    pub local: LocalSigningStatus,
     /// Why signing is not ready, or a warning.
     pub message: Option<String>,
+}
+
+/// The answer of `setup_local_signing`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SetupSigningResult {
+    /// What the setup did: `created`, `trust_repaired`, `renewed` or `already_ready`.
+    pub action: LocalSigningAction,
+    /// The signing status afterwards.
+    pub signing: SigningStatus,
 }
 
 /// The answer of `get_status`; also the payload of the `base-app-changed` event.

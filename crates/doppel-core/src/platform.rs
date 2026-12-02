@@ -156,6 +156,91 @@ pub struct SigningIdentity {
     pub sha1: String,
 }
 
+/// State of the self-signed "Doppel Local Signing" certificate on this machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum LocalSigningStatus {
+    /// There is no such certificate: the setup has not run (or the certificate was deleted).
+    Missing,
+    /// The certificate and its key are in the keychain and valid for code signing.
+    Present {
+        /// SHA-1 of the certificate (uppercase hex).
+        sha1: String,
+        /// Expiry date, `YYYY-MM-DD`, when it could be read.
+        expires: Option<String>,
+    },
+    /// The certificate exists but macOS does not trust it for code signing, so it cannot be used. Running the
+    /// setup again adds the trust without changing the certificate.
+    Untrusted {
+        /// SHA-1 of the certificate (uppercase hex).
+        sha1: String,
+    },
+    /// The certificate is close to its end of validity, or already past it.
+    Expiring {
+        /// SHA-1 of the certificate (uppercase hex).
+        sha1: String,
+        /// Expiry date, `YYYY-MM-DD`.
+        expires: Option<String>,
+        /// Days left; zero or negative when it has already expired.
+        days_left: i64,
+    },
+}
+
+impl LocalSigningStatus {
+    /// Whether instances can be signed with the certificate right now.
+    #[must_use]
+    pub fn is_usable(&self) -> bool {
+        match self {
+            Self::Present { .. } => true,
+            Self::Expiring { days_left, .. } => *days_left > 0,
+            Self::Missing | Self::Untrusted { .. } => false,
+        }
+    }
+
+    /// SHA-1 of the certificate, when there is one.
+    #[must_use]
+    pub fn sha1(&self) -> Option<&str> {
+        match self {
+            Self::Missing => None,
+            Self::Present { sha1, .. } | Self::Untrusted { sha1 } | Self::Expiring { sha1, .. } => {
+                Some(sha1)
+            }
+        }
+    }
+}
+
+/// Options of [`Platform::setup_local_signing`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct LocalSigningSetup {
+    /// Replace an existing certificate that is about to expire (or has expired) with a new one. Everything
+    /// signed with the old certificate gets a different designated requirement, so privacy permissions have to
+    /// be granted again. Without this flag an existing certificate is never replaced.
+    pub renew: bool,
+}
+
+/// What [`Platform::setup_local_signing`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocalSigningAction {
+    /// A new certificate was created, imported and trusted.
+    Created,
+    /// The certificate was already there; only the trust for code signing was added again.
+    TrustRepaired,
+    /// An expiring certificate was replaced by a new one.
+    Renewed,
+    /// Nothing to do: the certificate is already usable.
+    AlreadyReady,
+}
+
+/// Result of [`Platform::setup_local_signing`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalSigningOutcome {
+    /// What was done.
+    pub action: LocalSigningAction,
+    /// State after the setup.
+    pub status: LocalSigningStatus,
+}
+
 /// An operating-system backend.
 ///
 /// Implementations must not touch the [`Store`](crate::Store): they only act on the machine and report
@@ -196,6 +281,21 @@ pub trait Platform: Send + Sync {
 
     /// Lists the code-signing identities usable for [`SigningChoice::Identity`].
     fn signing_identities(&self) -> Result<Vec<SigningIdentity>>;
+
+    /// Reports the state of the self-signed "Doppel Local Signing" certificate. Read-only.
+    fn local_signing_status(&self) -> Result<LocalSigningStatus> {
+        Err(crate::Error::Unsupported(
+            "the local signing certificate is only used on macOS".to_owned(),
+        ))
+    }
+
+    /// Creates the "Doppel Local Signing" certificate (or repairs its trust). It is explicit and user-initiated:
+    /// nothing in Doppel calls it in the background. macOS asks for the user's password once.
+    fn setup_local_signing(&self, _options: &LocalSigningSetup) -> Result<LocalSigningOutcome> {
+        Err(crate::Error::Unsupported(
+            "the local signing certificate is only used on macOS".to_owned(),
+        ))
+    }
 }
 
 #[cfg(test)]

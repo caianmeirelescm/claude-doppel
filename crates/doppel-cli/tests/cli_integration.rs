@@ -877,6 +877,37 @@ fn settings_round_trip_through_the_binary() {
 }
 
 #[test]
+fn signing_status_use_and_a_dry_run_setup_work_through_the_binary() {
+    let env = Env::bare();
+    // `status` only reads (the keychain search list and the certificate), so it is safe on any machine.
+    let status = env.run(&["signing", "status", "--json"]).success().json();
+    assert_eq!(status["setting"], "doppel-local");
+    assert!(status["local"]["state"].is_string(), "{status}");
+    assert!(status["identities"].is_array());
+    assert!(status["ready"].is_boolean());
+    assert!(
+        env.run(&["signing", "status"])
+            .success()
+            .stdout
+            .contains("Doppel Local Signing")
+    );
+
+    // `use` is an alias of `settings set signing`, and ad-hoc warns.
+    let used = env.run(&["signing", "use", "adhoc"]).success();
+    assert!(used.stdout.contains("adhoc"), "{}", used.stdout);
+    assert!(used.stderr.contains("last resort"), "{}", used.stderr);
+    let get = env.run(&["settings", "get", "--json"]).success().json();
+    assert_eq!(get["signing"], "adhoc");
+    env.run(&["signing", "use", "doppel-local"]).success();
+    assert_eq!(env.run(&["signing", "use", "bogus"]).code, 1);
+
+    // A dry-run setup never creates anything: it either says it is ready or prints what it would do.
+    let setup = env.run(&["--dry-run", "signing", "setup", "--yes"]);
+    assert_eq!(setup.code, 0, "{}\n{}", setup.stdout, setup.stderr);
+    assert_eq!(env.run(&["signing"]).code, 2);
+}
+
+#[test]
 fn doctor_reads_native_messaging_hosts_without_touching_them() {
     let env = Env::bare();
     env.run(&["settings", "set", "signing", "adhoc"]).success();

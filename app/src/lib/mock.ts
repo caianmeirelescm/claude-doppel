@@ -8,6 +8,8 @@
 //   empty            Claude is installed, no instances
 //   limit            the maximum number of instances is reached
 //   no-signing       like the default, but the "Doppel Local Signing" certificate does not exist yet
+//   untrusted        the certificate exists but macOS does not trust it for code signing yet
+//   expiring         the certificate expires in a few weeks
 
 import type {
   ApiError,
@@ -25,16 +27,25 @@ import type {
   InstanceList,
   InstanceView,
   LoginPlan,
+  LocalSigningState,
   LoginResult,
   Operation,
   PresetInfo,
   RebuildSummary,
   SettingsView,
+  SetupSigningResult,
   SigningIdentity,
+  SigningStatus,
 } from "./types";
 
 export type Scenario =
-  "default" | "claude-missing" | "empty" | "limit" | "no-signing";
+  | "default"
+  | "claude-missing"
+  | "empty"
+  | "limit"
+  | "no-signing"
+  | "untrusted"
+  | "expiring";
 
 export type PickKind = "image" | "claude-app" | "copy" | "folder";
 
@@ -44,6 +55,8 @@ const SCENARIOS: readonly Scenario[] = [
   "empty",
   "limit",
   "no-signing",
+  "untrusted",
+  "expiring",
 ];
 
 const INSTALLED_VERSION = "1.4.2";
@@ -85,6 +98,13 @@ const PRESETS: PresetInfo[] = [
 ];
 
 const LOCAL_IDENTITY = "Doppel Local Signing";
+const LOCAL_SHA1 = "C".repeat(40);
+
+const READY: LocalSigningState = {
+  state: "present",
+  sha1: LOCAL_SHA1,
+  expires: "2046-12-02",
+};
 
 const err = (code: ApiError["code"], message: string): ApiError => ({
   code,
@@ -202,6 +222,10 @@ export interface MockControl {
   failNext: ApiError | null;
   /** What the file pickers return; `undefined` means the default path, `null` a cancelled dialog. */
   picks: Partial<Record<PickKind, string | null>>;
+  /** The next `setup_local_signing` fails with this error (for example the password dialog was cancelled). */
+  failSetup: ApiError | null;
+  /** When set, `setup_local_signing` waits for it (to inspect the "working" state). */
+  holdSetup: Promise<void> | null;
   /** Apps `login_plan` lists (labels; the official one is `Claude (official app)`); `null` is the default list. */
   running: string[] | null;
 }
@@ -218,7 +242,7 @@ class MockBackend {
     max_instances: 10,
     default_update_check: true,
   };
-  private localIdentity = true;
+  private local: LocalSigningState = READY;
   private identities: SigningIdentity[] = [];
   private installTimer: ReturnType<typeof setTimeout> | undefined;
   /** Command log, for tests. */
@@ -232,6 +256,8 @@ class MockBackend {
       hold: null,
       failNext: null,
       picks: {},
+      failSetup: null,
+      holdSetup: null,
       running: null,
     };
     this.reset(scenario);
@@ -244,6 +270,8 @@ class MockBackend {
     this.control.hold = null;
     this.control.failNext = null;
     this.control.picks = {};
+    this.control.failSetup = null;
+    this.control.holdSetup = null;
     this.control.running = null;
     this.baseError = null;
     this.claude =
@@ -256,10 +284,25 @@ class MockBackend {
       max_instances: scenario === "limit" ? 3 : 10,
       default_update_check: true,
     };
-    this.localIdentity = scenario !== "no-signing";
+    this.local =
+      scenario === "no-signing"
+        ? { state: "missing" }
+        : scenario === "untrusted"
+          ? { state: "untrusted", sha1: LOCAL_SHA1 }
+          : scenario === "expiring"
+            ? {
+                state: "expiring",
+                sha1: LOCAL_SHA1,
+                expires: "2027-01-15",
+                days_left: 45,
+              }
+            : READY;
     this.identities = [
-      { name: "Example Code Signing", sha1: "A".repeat(40) },
-      { name: "Sample Developer", sha1: "B".repeat(40) },
+      {
+        name: "Apple Development: Example Developer (ABCDE12345)",
+        sha1: "A".repeat(40),
+      },
+      { name: "Sample Code Signing", sha1: "B".repeat(40) },
     ];
     this.instances = scenario === "empty" ? [] : this.samples();
   }
@@ -344,6 +387,11 @@ class MockBackend {
     this.emit("base-app-changed", this.status());
   }
 
+  /** Puts the Doppel Local Signing certificate in a state (tests and demos). */
+  setLocalSigning(local: LocalSigningState): void {
+    this.local = local;
+  }
+
   /** Simulates Claude Desktop being removed. */
   uninstallClaude(): void {
     this.claude = null;
@@ -421,7 +469,17 @@ class MockBackend {
         this.simulateInstall();
         return undefined;
       case "signing_identities":
-        return this.identities.map((i) => ({ ...i }));
+        // Like `security find-identity -v`: the local certificate only shows up once it is trusted.
+        return [
+          ...(this.local.state === "present" || this.local.state === "expiring"
+            ? [{ name: LOCAL_IDENTITY, sha1: LOCAL_SHA1 }]
+            : []),
+          ...this.identities.map((i) => ({ ...i })),
+        ];
+      case "signing_status":
+        return this.signing();
+      case "setup_local_signing":
+        return this.setupSigning(Boolean(args.renew));
       default:
         throw err(
           "failed",
@@ -430,13 +488,57 @@ class MockBackend {
     }
   }
 
+  private signing(): SigningStatus {
+    const choice = this.settings.signing;
+    const local = { ...this.local };
+    const usable =
+      local.state === "present" ||
+      (local.state === "expiring" && local.days_left > 0);
+    let ready = true;
+    let message: string | null = null;
+    if (choice === "adhoc") {
+      message =
+        "Ad-hoc signing: macOS will not keep the privacy permissions of instances.";
+    } else if (choice === "doppel-local") {
+      ready = usable;
+      if (local.state === "missing")
+        message = `${LOCAL_IDENTITY} has not been set up.`;
+      else if (local.state === "untrusted")
+        message = `${LOCAL_IDENTITY} exists but macOS does not trust it for code signing.`;
+      else if (local.state === "expiring")
+        message = `${LOCAL_IDENTITY} expires on ${local.expires ?? "soon"}.`;
+    }
+    return {
+      choice,
+      ready,
+      local_identity_exists: local.state !== "missing",
+      local,
+      message,
+    };
+  }
+
+  private async setupSigning(renew: boolean): Promise<SetupSigningResult> {
+    await this.control.holdSetup;
+    const failure = this.control.failSetup;
+    if (failure) {
+      this.control.failSetup = null;
+      throw failure;
+    }
+    let action: SetupSigningResult["action"] = "already_ready";
+    if (this.local.state === "missing") action = "created";
+    else if (this.local.state === "untrusted") action = "trust_repaired";
+    else if (
+      this.local.state === "expiring" &&
+      (renew || this.local.days_left <= 0)
+    )
+      action = "renewed";
+    if (action !== "already_ready") this.local = READY;
+    return { action, signing: this.signing() };
+  }
+
   private status(): AppStatus {
     const count = this.instances.length;
     const max = this.settings.max_instances;
-    const choice = this.settings.signing;
-    const ready =
-      choice === "adhoc" ||
-      (choice === "doppel-local" ? this.localIdentity : true);
     return {
       app_version: "0.1.0",
       platform: "macos",
@@ -446,17 +548,7 @@ class MockBackend {
       instance_count: count,
       max_instances: max,
       can_create: this.claude !== null && count < max,
-      signing: {
-        choice,
-        ready,
-        local_identity_exists: this.localIdentity,
-        message:
-          choice === "adhoc"
-            ? "Ad-hoc signing: macOS will not keep the privacy permissions of instances."
-            : choice === "doppel-local" && !this.localIdentity
-              ? `The ${LOCAL_IDENTITY} identity does not exist yet.`
-              : null,
-      },
+      signing: this.signing(),
     };
   }
 
@@ -744,10 +836,10 @@ class MockBackend {
       {
         scope: "global",
         name: "Signing identity",
-        status: this.localIdentity ? "pass" : "warn",
-        detail: this.localIdentity
+        status: this.signing().ready ? "pass" : "fail",
+        detail: this.signing().ready
           ? "Doppel Local Signing is ready."
-          : "The Doppel Local Signing identity does not exist yet.",
+          : "Doppel Local Signing is not ready. Run `doppel signing setup`.",
       },
     ];
     for (const i of this.instances) {

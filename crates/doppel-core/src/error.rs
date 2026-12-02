@@ -145,6 +145,13 @@ pub enum Error {
     #[error("the code-signing identity {0:?} was not found in the keychain")]
     SigningIdentityMissing(String),
 
+    /// The identity exists, but macOS does not trust it for code signing (the trust step of the setup was
+    /// skipped, cancelled or undone).
+    #[error(
+        "the code-signing identity {0:?} is not trusted for code signing; run `doppel signing setup` (or press \"Set up signing\" in Settings) to fix it"
+    )]
+    SigningIdentityUntrusted(String),
+
     /// The instance is running, so it cannot be rebuilt or deleted.
     #[error("{0:?} is running; quit it first")]
     InstanceRunning(String),

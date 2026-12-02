@@ -17,7 +17,7 @@ use crate::state::AppState;
 use crate::types::{
     AppStatus, BaseInfo, BuildResult, CreateInstanceRequest, DoctorReport, EditInstanceRequest,
     InstanceList, LoginPlan, LoginResult, PresetInfo, RebuildSummary, SettingsView,
-    SigningIdentity,
+    SetupSigningResult, SigningIdentity, SigningStatus,
 };
 
 /// Sends events to the windows.
@@ -255,4 +255,24 @@ pub async fn open_download_page(app: AppHandle) -> ApiResult<()> {
 #[tauri::command]
 pub async fn signing_identities(state: State<'_, AppState>) -> ApiResult<Vec<SigningIdentity>> {
     with_context(state.inner(), service::signing_identities).await
+}
+
+/// The state of the signing certificate and whether builds can sign (read-only).
+#[tauri::command]
+pub async fn signing_status(state: State<'_, AppState>) -> ApiResult<SigningStatus> {
+    with_context(state.inner(), service::signing_state).await
+}
+
+/// Creates the "Doppel Local Signing" certificate in the login keychain and trusts it for code signing, or adds
+/// the trust again when only that is missing. Only the "Set up signing" button calls it. macOS asks for the
+/// password. `renew` replaces an expiring certificate (privacy permissions then have to be granted again).
+#[tauri::command]
+pub async fn setup_local_signing(
+    state: State<'_, AppState>,
+    renew: Option<bool>,
+) -> ApiResult<SetupSigningResult> {
+    with_build_lock(state.inner(), move |ctx| {
+        service::setup_local_signing(ctx, renew.unwrap_or(false))
+    })
+    .await
 }

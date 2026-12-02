@@ -122,7 +122,7 @@ pub(super) fn build(
     }
 
     // Everything that can fail cheaply fails before the copy.
-    let identity = sign::resolve_identity(&options.signing)?;
+    let identity = sign::resolve_identity(&options.signing, config.signing_keychain.as_deref())?;
     if identity.ad_hoc {
         warnings.push(
             "signed ad-hoc: macOS will not keep this app's privacy permissions between launches"

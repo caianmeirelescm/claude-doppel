@@ -6,17 +6,16 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use doppel_cli::backend::DOPPEL_LOCAL_IDENTITY;
 use doppel_cli::icon::IconChoice;
 use doppel_cli::inspect::{self, KEY_INSTANCE_ID, MAIN_BINARY, OFFICIAL_BUNDLE_ID};
 use doppel_cli::ops::create::CreateRequest;
 use doppel_cli::ops::edit::{BadgeChange, ConfigDirChange as OpsConfigDirChange, EditRequest};
 use doppel_cli::ops::rebuild::{RebuildOptions, Selector};
-use doppel_cli::ops::{self, adopt, delete, doctor, edit, list, login, rebuild, settings};
+use doppel_cli::ops::{self, adopt, delete, doctor, edit, list, login, rebuild, settings, signing};
 use doppel_cli::{CliError, Context};
 use doppel_core::{
-    BuildStep, ColorPair, DEFAULT_MAX_INSTANCES, IconKind, IconSpec, Instance, Settings,
-    SigningChoice, Version,
+    BuildStep, ColorPair, DEFAULT_MAX_INSTANCES, IconKind, IconSpec, Instance, LocalSigningStatus,
+    Settings, SigningChoice, Version,
 };
 use doppel_icons::{IconStyle, RgbaImage};
 
@@ -26,8 +25,8 @@ use crate::state::BaseIconCache;
 use crate::types::{
     AppStatus, BaseInfo, BuildResult, ConfigDirChange, CreateInstanceRequest, DoctorReport,
     EditInstanceRequest, InstanceList, InstanceRef, InstanceView, LoginPlan, LoginResult,
-    PresetInfo, QuitItem, RebuildItem, RebuildSummary, SettingsView, SigningIdentity,
-    SigningStatus,
+    PresetInfo, QuitItem, RebuildItem, RebuildSummary, SettingsView, SetupSigningResult,
+    SigningIdentity, SigningStatus,
 };
 
 /// Size of the live icon preview, in pixels.
@@ -84,6 +83,7 @@ pub fn unsupported_status() -> AppStatus {
             choice: settings::format_signing(&SigningChoice::default()),
             ready: false,
             local_identity_exists: false,
+            local: LocalSigningStatus::Missing,
             message: Some("Managing instances is not supported on this system yet.".to_owned()),
         },
     }
@@ -91,49 +91,55 @@ pub fn unsupported_status() -> AppStatus {
 
 fn signing_status(ctx: &Context, settings: &Settings) -> SigningStatus {
     let choice = settings::format_signing(&settings.signing);
+    let local = match ctx.platform().local_signing_status() {
+        Ok(local) => local,
+        Err(e) => {
+            return SigningStatus {
+                choice,
+                ready: settings.signing == SigningChoice::AdHoc,
+                local_identity_exists: false,
+                local: LocalSigningStatus::Missing,
+                message: Some(format!("cannot read the signing certificate: {e}")),
+            };
+        }
+    };
     let identities = match ctx.platform().signing_identities() {
         Ok(list) => list,
         Err(e) => {
             return SigningStatus {
                 choice,
                 ready: settings.signing == SigningChoice::AdHoc,
-                local_identity_exists: false,
+                local_identity_exists: local.sha1().is_some(),
+                local,
                 message: Some(format!("cannot list the code-signing identities: {e}")),
             };
         }
     };
-    let local_identity_exists = identities.iter().any(|i| i.name == DOPPEL_LOCAL_IDENTITY);
-    let (ready, message) = match &settings.signing {
-        SigningChoice::DoppelLocal => (
-            local_identity_exists,
-            (!local_identity_exists)
-                .then(|| format!("The {DOPPEL_LOCAL_IDENTITY} identity does not exist yet.")),
-        ),
-        SigningChoice::Identity(wanted) => {
-            let found = identities
-                .iter()
-                .any(|i| i.name == *wanted || i.sha1.eq_ignore_ascii_case(wanted));
-            (
-                found,
-                (!found).then(|| {
-                    "The chosen code-signing identity was not found in the keychain.".to_owned()
-                }),
-            )
-        }
-        SigningChoice::AdHoc => (
-            true,
-            Some(
-                "Ad-hoc signing: macOS will not keep the privacy permissions of instances."
-                    .to_owned(),
-            ),
-        ),
-    };
+    let (ready, message) = signing::assess(&settings.signing, &local, &identities);
     SigningStatus {
         choice,
         ready,
-        local_identity_exists,
+        local_identity_exists: local.sha1().is_some(),
+        local,
         message,
     }
+}
+
+/// The signing status on its own (for the Settings page and the first-run card).
+pub fn signing_state(ctx: &Context) -> ApiResult<SigningStatus> {
+    let settings = ctx.settings()?;
+    Ok(signing_status(ctx, &settings))
+}
+
+/// Creates the "Doppel Local Signing" certificate, or adds its trust again. Explicit and user-initiated: only
+/// the "Set up signing" button calls it. macOS shows its password dialog; the caller holds the build lock so no
+/// build signs while the certificate changes.
+pub fn setup_local_signing(ctx: &Context, renew: bool) -> ApiResult<SetupSigningResult> {
+    let outcome = signing::setup(ctx, renew)?;
+    Ok(SetupSigningResult {
+        action: outcome.action,
+        signing: signing_state(ctx)?,
+    })
 }
 
 /// Every code-signing identity of the keychain.
@@ -611,7 +617,7 @@ pub fn preview_icon(ctx: &Context, cache: &BaseIconCache, spec: &IconSpec) -> Ap
 #[cfg(test)]
 mod tests {
     use base64::Engine as _;
-    use doppel_core::{Rgb, palette};
+    use doppel_core::{LocalSigningAction, Rgb, palette};
 
     use super::*;
     use crate::testing::{Env, Recorder, fake_claude_app, write_plist};
@@ -668,15 +674,26 @@ mod tests {
         let missing = status(&env.ctx()).unwrap().signing;
         assert_eq!(missing.choice, "doppel-local");
         assert!(!missing.ready && !missing.local_identity_exists);
-        assert!(missing.message.is_some());
+        assert_eq!(missing.local, LocalSigningStatus::Missing);
+        assert!(missing.message.unwrap().contains("doppel signing setup"));
 
-        env.log.lock().unwrap().identities = vec![SigningIdentity {
-            name: DOPPEL_LOCAL_IDENTITY.to_owned(),
+        let untrusted = LocalSigningStatus::Untrusted {
             sha1: "A".repeat(40),
-        }];
+        };
+        env.log.lock().unwrap().local_signing = Some(untrusted.clone());
+        let status_untrusted = status(&env.ctx()).unwrap().signing;
+        assert!(!status_untrusted.ready && status_untrusted.local_identity_exists);
+        assert_eq!(status_untrusted.local, untrusted);
+
+        let present = LocalSigningStatus::Present {
+            sha1: "A".repeat(40),
+            expires: Some("2046-12-02".into()),
+        };
+        env.log.lock().unwrap().local_signing = Some(present.clone());
         let ready = status(&env.ctx()).unwrap().signing;
         assert!(ready.ready && ready.local_identity_exists);
         assert_eq!(ready.message, None);
+        assert_eq!(ready.local, present);
 
         set_setting(&env.ctx(), "signing", "identity:nope").unwrap();
         let other = status(&env.ctx()).unwrap().signing;
@@ -685,7 +702,57 @@ mod tests {
 
         set_setting(&env.ctx(), "signing", "adhoc").unwrap();
         let adhoc = status(&env.ctx()).unwrap().signing;
-        assert!(adhoc.ready && adhoc.message.is_some());
+        assert!(adhoc.ready && adhoc.message.unwrap().contains("last resort"));
+    }
+
+    #[test]
+    fn the_signing_status_json_has_the_local_state_tag() {
+        let env = Env::new();
+        let json = serde_json::to_value(signing_state(&env.ctx()).unwrap()).unwrap();
+        assert_eq!(json["local"], serde_json::json!({"state": "missing"}));
+        assert_eq!(json["ready"], false);
+        env.log.lock().unwrap().local_signing = Some(LocalSigningStatus::Untrusted {
+            sha1: "A".repeat(40),
+        });
+        let json = serde_json::to_value(signing_state(&env.ctx()).unwrap()).unwrap();
+        assert_eq!(json["local"]["state"], "untrusted");
+    }
+
+    #[test]
+    fn setup_creates_the_certificate_and_then_builds_can_sign() {
+        let env = Env::new();
+        assert!(!signing_state(&env.ctx()).unwrap().ready);
+        let result = setup_local_signing(&env.ctx(), false).unwrap();
+        assert_eq!(result.action, LocalSigningAction::Created);
+        assert!(result.signing.ready);
+        assert!(matches!(
+            result.signing.local,
+            LocalSigningStatus::Present { .. }
+        ));
+        // Running it again never creates another one.
+        let again = setup_local_signing(&env.ctx(), false).unwrap();
+        assert_eq!(again.action, LocalSigningAction::AlreadyReady);
+        assert_eq!(again.signing.local, result.signing.local);
+        let json = serde_json::to_value(&again).unwrap();
+        assert_eq!(json["action"], "already_ready");
+        assert_eq!(json["signing"]["ready"], true);
+    }
+
+    #[test]
+    fn setup_repairs_an_untrusted_certificate_and_reports_a_cancelled_dialog() {
+        let env = Env::new();
+        env.log.lock().unwrap().local_signing = Some(LocalSigningStatus::Untrusted {
+            sha1: "E".repeat(40),
+        });
+        env.log.lock().unwrap().setup_error = Some("the password dialog was cancelled".to_owned());
+        let err = setup_local_signing(&env.ctx(), false).unwrap_err();
+        assert!(err.message.contains("cancelled"), "{err:?}");
+        assert!(!signing_state(&env.ctx()).unwrap().ready, "nothing changed");
+
+        env.log.lock().unwrap().setup_error = None;
+        let result = setup_local_signing(&env.ctx(), false).unwrap();
+        assert_eq!(result.action, LocalSigningAction::TrustRepaired);
+        assert_eq!(result.signing.local.sha1(), Some("E".repeat(40).as_str()));
     }
 
     #[test]

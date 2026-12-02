@@ -20,6 +20,7 @@ pub mod list;
 pub mod login;
 pub mod rebuild;
 pub mod settings;
+pub mod signing;
 
 /// A progress callback for builds.
 pub type Progress<'a> = &'a mut dyn FnMut(BuildStep);
@@ -77,7 +78,8 @@ pub(crate) mod testing {
 
     use doppel_core::{
         BaseApp, BuildOptions, BuildOutcome, BuildStep, Error, Instance, InstanceStrategy,
-        Platform, ProgressFn, Result as CoreResult, SigningIdentity, Store, Version,
+        LocalSigningAction, LocalSigningOutcome, LocalSigningSetup, LocalSigningStatus, Platform,
+        ProgressFn, Result as CoreResult, SigningIdentity, Store, Version,
     };
 
     use crate::context::{Context, PlatformFactory};
@@ -89,6 +91,7 @@ pub(crate) mod testing {
         pub running: Vec<PathBuf>,
         pub fail_builds: bool,
         pub running_polls: usize,
+        pub local_signing: Option<LocalSigningStatus>,
     }
 
     #[derive(Debug, Clone)]
@@ -173,6 +176,46 @@ pub(crate) mod testing {
         }
         fn signing_identities(&self) -> CoreResult<Vec<SigningIdentity>> {
             Ok(Vec::new())
+        }
+        fn local_signing_status(&self) -> CoreResult<LocalSigningStatus> {
+            Ok(self
+                .log
+                .lock()
+                .unwrap()
+                .local_signing
+                .clone()
+                .unwrap_or(LocalSigningStatus::Missing))
+        }
+        fn setup_local_signing(
+            &self,
+            options: &LocalSigningSetup,
+        ) -> CoreResult<LocalSigningOutcome> {
+            let mut log = self.log.lock().unwrap();
+            let current = log
+                .local_signing
+                .clone()
+                .unwrap_or(LocalSigningStatus::Missing);
+            let ready = |sha1: &str| LocalSigningStatus::Present {
+                sha1: sha1.to_owned(),
+                expires: Some("2046-12-02".to_owned()),
+            };
+            let (action, status) = match current {
+                LocalSigningStatus::Missing => {
+                    log.events.push("create signing".to_owned());
+                    (LocalSigningAction::Created, ready(&"AB".repeat(20)))
+                }
+                LocalSigningStatus::Untrusted { sha1 } => {
+                    log.events.push("repair signing".to_owned());
+                    (LocalSigningAction::TrustRepaired, ready(&sha1))
+                }
+                LocalSigningStatus::Expiring { .. } if options.renew => {
+                    log.events.push("renew signing".to_owned());
+                    (LocalSigningAction::Renewed, ready(&"CD".repeat(20)))
+                }
+                other => (LocalSigningAction::AlreadyReady, other),
+            };
+            log.local_signing = Some(status.clone());
+            Ok(LocalSigningOutcome { action, status })
         }
     }
 

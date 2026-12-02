@@ -13,11 +13,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use doppel_core::{Error, Result, SigningChoice, SigningIdentity};
+use doppel_core::{Error, LocalSigningStatus, Result, SigningChoice, SigningIdentity};
 use plist::{Dictionary, Value};
 
 use super::bundle::{self, MAIN_BINARY, REAL_BINARY};
 use super::cmd::{self, CODESIGN, LONG, SECURITY, SHORT};
+use super::local_cert;
 
 /// Name of the self-signed certificate that Doppel creates for itself.
 pub const DOPPEL_LOCAL_NAME: &str = "Doppel Local Signing";
@@ -58,46 +59,80 @@ pub struct ResolvedIdentity {
     pub arg: String,
     /// Whether it is the ad-hoc identity.
     pub ad_hoc: bool,
+    /// Keychain to look the identity up in (`codesign --keychain`); `None` uses the search list. Only tests
+    /// with a temporary keychain set it.
+    pub keychain: Option<PathBuf>,
 }
 
 /// Turns the user's choice into a `--sign` argument.
 ///
-/// `DoppelLocal` must already exist in the keychain (creating it is a separate feature) and is resolved to its
-/// SHA-1, so two certificates with the same name cannot make `codesign` ambiguous.
-pub fn resolve_identity(choice: &SigningChoice) -> Result<ResolvedIdentity> {
+/// `DoppelLocal` must already exist and be trusted (creating it is [`local_cert::create_local_identity`], a
+/// separate, user-initiated step) and is resolved to its SHA-1, so two certificates with the same name cannot
+/// make `codesign` ambiguous. A missing one is [`Error::SigningIdentityMissing`], an untrusted one
+/// [`Error::SigningIdentityUntrusted`].
+pub fn resolve_identity(
+    choice: &SigningChoice,
+    keychain: Option<&Path>,
+) -> Result<ResolvedIdentity> {
+    let keychain_owned = keychain.map(Path::to_path_buf);
     match choice {
         SigningChoice::AdHoc => Ok(ResolvedIdentity {
             arg: "-".to_owned(),
             ad_hoc: true,
+            keychain: None,
         }),
         SigningChoice::Identity(name) => Ok(ResolvedIdentity {
             arg: name.clone(),
             ad_hoc: false,
+            keychain: keychain_owned,
         }),
         SigningChoice::DoppelLocal => {
-            let found = list_identities()?
-                .into_iter()
-                .find(|identity| identity.name == DOPPEL_LOCAL_NAME);
-            match found {
-                Some(identity) => Ok(ResolvedIdentity {
-                    arg: identity.sha1,
+            let status = local_cert::local_identity_status(keychain)?;
+            match status {
+                LocalSigningStatus::Present { sha1, .. } => Ok(ResolvedIdentity {
+                    arg: sha1,
                     ad_hoc: false,
+                    keychain: keychain_owned,
                 }),
-                None => Err(Error::SigningIdentityMissing(DOPPEL_LOCAL_NAME.to_owned())),
+                LocalSigningStatus::Expiring {
+                    sha1, days_left, ..
+                } if days_left > 0 => Ok(ResolvedIdentity {
+                    arg: sha1,
+                    ad_hoc: false,
+                    keychain: keychain_owned,
+                }),
+                LocalSigningStatus::Expiring { .. } => Err(Error::Platform(format!(
+                    "the {DOPPEL_LOCAL_NAME} certificate has expired; run `doppel signing setup --renew` to create a new one (privacy permissions will have to be granted again)"
+                ))),
+                LocalSigningStatus::Untrusted { .. } => Err(Error::SigningIdentityUntrusted(
+                    DOPPEL_LOCAL_NAME.to_owned(),
+                )),
+                LocalSigningStatus::Missing => {
+                    Err(Error::SigningIdentityMissing(DOPPEL_LOCAL_NAME.to_owned()))
+                }
             }
         }
     }
 }
 
+/// Lists the valid code-signing identities of `keychain`, or of the keychain search list when `None`.
+pub fn list_identities_in(keychain: Option<&Path>) -> Result<Vec<SigningIdentity>> {
+    let mut args: Vec<&std::ffi::OsStr> = vec![
+        "find-identity".as_ref(),
+        "-v".as_ref(),
+        "-p".as_ref(),
+        "codesigning".as_ref(),
+    ];
+    if let Some(keychain) = keychain {
+        args.push(keychain.as_os_str());
+    }
+    let out = cmd::run_ok("listing code-signing identities", SECURITY, args, SHORT)?;
+    Ok(parse_identities(&out.stdout_text()))
+}
+
 /// Lists the valid code-signing identities of the keychain search list.
 pub fn list_identities() -> Result<Vec<SigningIdentity>> {
-    let out = cmd::run_ok(
-        "listing code-signing identities",
-        SECURITY,
-        ["find-identity", "-v", "-p", "codesigning"],
-        SHORT,
-    )?;
-    Ok(parse_identities(&out.stdout_text()))
+    list_identities_in(None)
 }
 
 /// Parses the output of `security find-identity -v -p codesigning`.
@@ -259,6 +294,10 @@ pub fn sign_app(
     let sign = |what: &str, extra: &[&std::ffi::OsStr], target: &Path| -> Result<()> {
         let mut args: Vec<&std::ffi::OsStr> = vec!["--force".as_ref()];
         args.extend_from_slice(extra);
+        if let Some(keychain) = &identity.keychain {
+            args.push("--keychain".as_ref());
+            args.push(keychain.as_os_str());
+        }
         args.push("--sign".as_ref());
         args.push(identity.arg.as_ref());
         args.push(target.as_os_str());
@@ -452,10 +491,10 @@ mod tests {
 
     #[test]
     fn ad_hoc_and_explicit_identities_resolve_without_the_keychain() {
-        let ad_hoc = resolve_identity(&SigningChoice::AdHoc).unwrap();
+        let ad_hoc = resolve_identity(&SigningChoice::AdHoc, None).unwrap();
         assert_eq!(ad_hoc.arg, "-");
         assert!(ad_hoc.ad_hoc);
-        let named = resolve_identity(&SigningChoice::Identity("<identity>".into())).unwrap();
+        let named = resolve_identity(&SigningChoice::Identity("<identity>".into()), None).unwrap();
         assert_eq!(named.arg, "<identity>");
         assert!(!named.ad_hoc);
     }

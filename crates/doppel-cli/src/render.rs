@@ -4,6 +4,8 @@
 use crate::ops::doctor::{Check, CheckStatus, DoctorReport};
 use crate::ops::list::ListReport;
 use crate::ops::settings::SettingsView;
+use crate::ops::signing::SigningView;
+use doppel_core::LocalSigningStatus;
 
 /// Lays out `rows` under `headers` with every column as wide as its widest cell (counted in characters).
 #[must_use]
@@ -159,6 +161,66 @@ pub fn settings(view: &SettingsView) -> String {
         .join("\n")
 }
 
+/// The one-line description of the state of the local certificate.
+#[must_use]
+pub fn local_signing_line(status: &LocalSigningStatus) -> String {
+    match status {
+        LocalSigningStatus::Missing => "not set up".to_owned(),
+        LocalSigningStatus::Present { sha1, expires } => format!(
+            "ready ({sha1}{})",
+            expires
+                .as_ref()
+                .map_or_else(String::new, |date| format!(", valid until {date}"))
+        ),
+        LocalSigningStatus::Untrusted { sha1 } => {
+            format!("needs trust ({sha1}): run `doppel signing setup`")
+        }
+        LocalSigningStatus::Expiring {
+            sha1,
+            expires,
+            days_left,
+        } => {
+            let when = expires.as_deref().unwrap_or("soon");
+            if *days_left > 0 {
+                format!("expires on {when} ({sha1})")
+            } else {
+                format!("expired on {when} ({sha1})")
+            }
+        }
+    }
+}
+
+/// The lines `doppel signing status` prints.
+#[must_use]
+pub fn signing(view: &SigningView) -> String {
+    let mut lines = vec![
+        format!("{:<22}{}", "signing setting", view.setting),
+        format!(
+            "{:<22}{}",
+            "Doppel Local Signing",
+            local_signing_line(&view.local)
+        ),
+        format!(
+            "{:<22}{}",
+            "ready to sign",
+            if view.ready { "yes" } else { "no" }
+        ),
+    ];
+    if view.identities.is_empty() {
+        lines.push(format!("{:<22}none found", "other identities"));
+    } else {
+        for (i, identity) in view.identities.iter().enumerate() {
+            let label = if i == 0 { "other identities" } else { "" };
+            lines.push(format!("{label:<22}{} ({})", identity.name, identity.sha1));
+        }
+    }
+    if let Some(note) = &view.note {
+        lines.push(String::new());
+        lines.push(format!("note: {note}"));
+    }
+    lines.join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,5 +333,59 @@ mod tests {
             text,
             "base-app-path         auto\nsigning               doppel-local\nmax-instances         10\ndefault-update-check  on"
         );
+    }
+
+    #[test]
+    fn signing_status_lines_name_every_state() {
+        use crate::ops::signing::SigningView;
+        let line = |status: LocalSigningStatus| local_signing_line(&status);
+        assert_eq!(line(LocalSigningStatus::Missing), "not set up");
+        assert_eq!(
+            line(LocalSigningStatus::Present {
+                sha1: "AB".into(),
+                expires: Some("2046-12-02".into())
+            }),
+            "ready (AB, valid until 2046-12-02)"
+        );
+        assert!(
+            line(LocalSigningStatus::Untrusted { sha1: "AB".into() })
+                .contains("doppel signing setup")
+        );
+        assert_eq!(
+            line(LocalSigningStatus::Expiring {
+                sha1: "AB".into(),
+                expires: Some("2027-01-15".into()),
+                days_left: 3
+            }),
+            "expires on 2027-01-15 (AB)"
+        );
+        assert!(
+            line(LocalSigningStatus::Expiring {
+                sha1: "AB".into(),
+                expires: None,
+                days_left: -1
+            })
+            .starts_with("expired")
+        );
+
+        let view = SigningView {
+            setting: "doppel-local".into(),
+            local: LocalSigningStatus::Missing,
+            identities: vec![doppel_core::SigningIdentity {
+                name: "Apple Development: <name>".into(),
+                sha1: "CD".into(),
+            }],
+            ready: false,
+            note: Some("run `doppel signing setup`".into()),
+        };
+        let text = signing(&view);
+        assert!(
+            text.contains("signing setting       doppel-local"),
+            "{text}"
+        );
+        assert!(text.contains("Doppel Local Signing  not set up"), "{text}");
+        assert!(text.contains("ready to sign         no"), "{text}");
+        assert!(text.contains("Apple Development: <name> (CD)"), "{text}");
+        assert!(text.contains("note: run `doppel signing setup`"), "{text}");
     }
 }

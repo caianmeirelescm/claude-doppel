@@ -70,6 +70,8 @@ pub fn run() {
             commands::pick_base_app,
             commands::open_download_page,
             commands::signing_identities,
+            commands::signing_status,
+            commands::setup_local_signing,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Doppel for Claude");

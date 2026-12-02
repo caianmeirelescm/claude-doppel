@@ -114,6 +114,12 @@ pub enum Command {
     Login(LoginArgs),
     /// Check instances, signatures, the signing identity and the Chrome native messaging host.
     Doctor(JsonArg),
+    /// Set up and choose the code-signing identity of instances.
+    Signing {
+        /// What to do with signing.
+        #[command(subcommand)]
+        action: SigningCommand,
+    },
     /// Show or change the settings.
     Settings {
         /// What to do with the settings.
@@ -319,6 +325,34 @@ pub struct LoginArgs {
     /// Do not ask before quitting the other Claude apps.
     #[arg(long, short = 'y', action = ArgAction::SetTrue)]
     pub yes: bool,
+}
+
+/// `signing`.
+#[derive(Debug, Subcommand)]
+pub enum SigningCommand {
+    /// Show the state of the signing identity.
+    Status(JsonArg),
+    /// Create the "Doppel Local Signing" certificate in your login keychain (or repair its trust).
+    Setup(SigningSetupArgs),
+    /// Choose the identity that signs instances (the same as `settings set signing`).
+    Use {
+        /// One of: doppel-local (recommended), adhoc (last resort) or identity:<name-or-sha1>.
+        #[arg(value_name = "CHOICE", allow_hyphen_values = true)]
+        choice: String,
+    },
+}
+
+/// `signing setup`.
+#[derive(Debug, Args)]
+pub struct SigningSetupArgs {
+    /// Do not ask for confirmation.
+    #[arg(long, short = 'y', action = ArgAction::SetTrue)]
+    pub yes: bool,
+
+    /// Replace a certificate that is expiring or has expired with a new one. Privacy permissions granted to
+    /// instances signed with the old one have to be granted again.
+    #[arg(long, action = ArgAction::SetTrue)]
+    pub renew: bool,
 }
 
 /// `settings`.
@@ -550,6 +584,48 @@ mod tests {
         assert_eq!((key.as_str(), value.as_str()), ("signing", "identity:ABC"));
         rejected(&["settings", "set", "signing"]);
         rejected(&["settings"]);
+    }
+
+    #[test]
+    fn signing_commands_parse() {
+        assert!(matches!(
+            ok(&["signing", "status", "--json"]).command,
+            Command::Signing {
+                action: SigningCommand::Status(JsonArg { json: true })
+            }
+        ));
+        assert!(matches!(
+            ok(&["signing", "status"]).command,
+            Command::Signing {
+                action: SigningCommand::Status(JsonArg { json: false })
+            }
+        ));
+        let Command::Signing {
+            action: SigningCommand::Setup(args),
+        } = ok(&["signing", "setup", "--yes", "--renew"]).command
+        else {
+            panic!()
+        };
+        assert!(args.yes && args.renew);
+        let Command::Signing {
+            action: SigningCommand::Setup(args),
+        } = ok(&["signing", "setup"]).command
+        else {
+            panic!()
+        };
+        assert!(!args.yes && !args.renew);
+        for choice in ["doppel-local", "adhoc", "identity:0123ABCD"] {
+            let Command::Signing {
+                action: SigningCommand::Use { choice: parsed },
+            } = ok(&["signing", "use", choice]).command
+            else {
+                panic!()
+            };
+            assert_eq!(parsed, choice);
+        }
+        rejected(&["signing"]);
+        rejected(&["signing", "use"]);
+        rejected(&["signing", "setup", "--nope"]);
     }
 
     #[test]

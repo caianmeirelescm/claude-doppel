@@ -23,7 +23,8 @@ pub use model::{
     NewInstance, Placement, Rgb, Settings, SigningChoice, palette,
 };
 pub use platform::{
-    BaseApp, BuildOptions, BuildOutcome, BuildStep, InstanceStrategy, Platform, ProgressFn,
+    BaseApp, BuildOptions, BuildOutcome, BuildStep, InstanceStrategy, LocalSigningAction,
+    LocalSigningOutcome, LocalSigningSetup, LocalSigningStatus, Platform, ProgressFn,
     SigningIdentity,
 };
 pub use slug::{

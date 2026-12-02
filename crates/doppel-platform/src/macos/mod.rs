@@ -10,6 +10,7 @@
 //! * [`copy`]: the clone;
 //! * [`icon`]: `doppel-icons` integration;
 //! * [`sign`]: identities, entitlements and the signing sequence;
+//! * [`local_cert`]: the self-signed "Doppel Local Signing" certificate;
 //! * [`verify`]: signature, designated requirement and the AMFI smoke test;
 //! * [`swap`]: the atomic replacement and the [`Trasher`](swap::Trasher);
 //! * [`register`]: Launch Services and the Dock;
@@ -25,6 +26,7 @@ pub mod copy;
 pub mod discover;
 pub mod guard;
 pub mod icon;
+pub mod local_cert;
 pub mod process;
 pub mod register;
 pub mod sign;
@@ -36,8 +38,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use doppel_core::{
-    BaseApp, BuildOptions, BuildOutcome, Error, Instance, InstanceStrategy, Platform, ProgressFn,
-    Result, SigningIdentity, Version,
+    BaseApp, BuildOptions, BuildOutcome, Error, Instance, InstanceStrategy, LocalSigningOutcome,
+    LocalSigningSetup, LocalSigningStatus, Platform, ProgressFn, Result, SigningIdentity, Version,
 };
 
 pub use swap::{MoveToDir, SystemTrash, Trasher};
@@ -69,6 +71,13 @@ pub struct MacConfig {
     /// Run the AMFI smoke test on `Claude-bin` and the helpers before the swap. Off by default: it starts each
     /// binary as a bare `--type=utility` subprocess with a throwaway data dir and `HOME`.
     pub amfi_smoke: bool,
+    /// Keychain that holds the signing identities. `None` is the user's keychain search list (the login keychain),
+    /// which is what the app uses. Tests point it at a temporary keychain, so that nothing of the user's is
+    /// touched: identities are then looked up there only and `codesign` gets `--keychain`.
+    pub signing_keychain: Option<PathBuf>,
+    /// Whether [`Platform::setup_local_signing`] adds the user-domain trust. Always on, except in tests that
+    /// must leave the user's trust settings alone.
+    pub trust_local_certificate: bool,
 }
 
 impl Default for MacConfig {
@@ -83,6 +92,8 @@ impl Default for MacConfig {
                 .map(PathBuf::from)
                 .filter(|home| home.is_absolute()),
             amfi_smoke: false,
+            signing_keychain: None,
+            trust_local_certificate: true,
         }
     }
 }
@@ -162,6 +173,20 @@ impl MacPlatform {
     #[must_use]
     pub fn amfi_smoke(mut self, on: bool) -> Self {
         self.config.amfi_smoke = on;
+        self
+    }
+
+    /// Sets the keychain that holds the signing identities (default: the keychain search list).
+    #[must_use]
+    pub fn signing_keychain(mut self, keychain: impl Into<PathBuf>) -> Self {
+        self.config.signing_keychain = Some(keychain.into());
+        self
+    }
+
+    /// Turns the user-domain trust step of [`Platform::setup_local_signing`] on or off (on by default).
+    #[must_use]
+    pub fn trust_local_certificate(mut self, on: bool) -> Self {
+        self.config.trust_local_certificate = on;
         self
     }
 
@@ -297,7 +322,19 @@ impl Platform for MacPlatform {
     }
 
     fn signing_identities(&self) -> Result<Vec<SigningIdentity>> {
-        sign::list_identities()
+        sign::list_identities_in(self.config.signing_keychain.as_deref())
+    }
+
+    fn local_signing_status(&self) -> Result<LocalSigningStatus> {
+        local_cert::local_identity_status(self.config.signing_keychain.as_deref())
+    }
+
+    fn setup_local_signing(&self, options: &LocalSigningSetup) -> Result<LocalSigningOutcome> {
+        local_cert::create_local_identity(&local_cert::LocalCertOptions {
+            keychain: self.config.signing_keychain.clone(),
+            trust: self.config.trust_local_certificate,
+            renew: options.renew,
+        })
     }
 }
 
@@ -332,6 +369,8 @@ mod tests {
         assert_eq!(config.dest_dir, Path::new("/Applications"));
         assert!(config.register);
         assert!(!config.amfi_smoke);
+        assert_eq!(config.signing_keychain, None);
+        assert!(config.trust_local_certificate);
     }
 
     #[test]

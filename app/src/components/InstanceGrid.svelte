@@ -4,9 +4,16 @@
   import Icon from "./Icon.svelte";
   import InstanceCard from "./InstanceCard.svelte";
   import ProgressBar from "./ProgressBar.svelte";
+  import SigningSetup from "./SigningSetup.svelte";
 
   const store = useStore();
   const t = strings.grid;
+
+  /** First run: there is nothing to build with yet, so the signing step comes before "New instance". */
+  const needsSigning = $derived(
+    store.status?.signing.choice === "doppel-local" &&
+      store.status.signing.ready === false,
+  );
 
   const bulk = $derived(
     store.build?.running === true && store.build.kind === "rebuild_all",
@@ -63,11 +70,26 @@
       <img src="/doppel.png" alt="" width="88" height="88" />
       <h2>{t.emptyTitle}</h2>
       <p class="muted">{t.emptyBody}</p>
+      {#if needsSigning}
+        <section class="panel signing-step" aria-labelledby="first-run-signing">
+          <h3 id="first-run-signing">{strings.signingSetup.firstRunTitle}</h3>
+          <p class="muted">{strings.signingSetup.firstRunLead}</p>
+          <SigningSetup />
+          <button
+            type="button"
+            class="btn btn-quiet"
+            onclick={() => (store.view = "settings")}
+          >
+            {strings.signingSetup.elsewhere}
+          </button>
+        </section>
+        <p class="step2 muted">{strings.signingSetup.firstRunStep2}</p>
+      {/if}
       <div class="empty-actions">
         <button
           type="button"
           class="btn btn-primary btn-lg"
-          disabled={!store.canCreate}
+          disabled={!store.canCreate || needsSigning}
           onclick={() => (store.dialog = { type: "form", mode: "create" })}
         >
           <Icon name="plus" />{t.emptyCta}
@@ -130,6 +152,22 @@
   }
   .empty img {
     border-radius: 22%;
+  }
+  .signing-step {
+    width: 100%;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    text-align: left;
+  }
+  .signing-step :global(.btn-quiet) {
+    align-self: flex-start;
+  }
+  .step2 {
+    margin: 2px 0 0;
+    font-size: 12.5px;
   }
   .empty-actions {
     display: flex;
