@@ -69,6 +69,7 @@ export const strings = {
       `You have reached the limit of ${max} instances (${n}/${max}). Delete one or raise the limit in Settings.`,
     counter: (n: number, max: number) => `${n}/${max}`,
     missingTooltip: "Install Claude Desktop first.",
+    signingTooltip: "Set up signing first (Settings → Signing).",
     claudeInstalled: (version: string) => `Claude ${version} installed`,
     claudeBehind: (version: string, n: number) =>
       `Claude ${version} installed · ${n === 1 ? "1 instance is" : `${n} instances are`} behind`,

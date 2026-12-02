@@ -20,11 +20,13 @@
   const rebuildTip = $derived(
     !store.status?.base
       ? t.needsClaude
-      : store.busy
-        ? t.busyTooltip
-        : instance.running
-          ? t.rebuildRunning
-          : undefined,
+      : store.needsSigning
+        ? strings.header.signingTooltip
+        : store.busy
+          ? t.busyTooltip
+          : instance.running
+            ? t.rebuildRunning
+            : undefined,
   );
 </script>
 

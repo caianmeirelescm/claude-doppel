@@ -20,11 +20,13 @@
   const newTip = $derived(
     !store.status?.base
       ? t.missingTooltip
-      : store.limitReached
-        ? t.limitTooltip(store.count, store.max)
-        : store.busy
-          ? strings.card.busyTooltip
-          : undefined,
+      : store.needsSigning
+        ? t.signingTooltip
+        : store.limitReached
+          ? t.limitTooltip(store.count, store.max)
+          : store.busy
+            ? strings.card.busyTooltip
+            : undefined,
   );
 
   function closeOnOutside(event: MouseEvent) {
@@ -93,6 +95,7 @@
         aria-label={t.newMenu}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
+        title={store.needsSigning ? t.signingTooltip : undefined}
         disabled={!store.canBuild}
         onclick={() => (menuOpen = !menuOpen)}
       >

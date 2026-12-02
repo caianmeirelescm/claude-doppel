@@ -254,6 +254,28 @@ describe("first run", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("disables every build entry point until signing is set up", async () => {
+    mock.reset("no-signing");
+    renderApp();
+    await instancesScreen();
+    await screen.findByRole("article", { name: "Work" });
+
+    const newButton = screen.getByRole("button", { name: "New instance" });
+    expect(newButton).toBeDisabled();
+    expect(newButton).toHaveAttribute(
+      "title",
+      "Set up signing first (Settings → Signing).",
+    );
+    expect(
+      screen.getByRole("button", { name: "More ways to add an instance" }),
+    ).toBeDisabled();
+    for (const button of screen.queryAllByRole("button", {
+      name: /^(Rebuild|Update)$/,
+    })) {
+      expect(button).toBeDisabled();
+    }
+  });
+
   it("keeps the instances screen clean when instances already exist", async () => {
     mock.reset("no-signing");
     renderApp();

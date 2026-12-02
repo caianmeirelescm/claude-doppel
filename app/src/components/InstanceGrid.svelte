@@ -10,10 +10,7 @@
   const t = strings.grid;
 
   /** First run: there is nothing to build with yet, so the signing step comes before "New instance". */
-  const needsSigning = $derived(
-    store.status?.signing.choice === "doppel-local" &&
-      store.status.signing.ready === false,
-  );
+  const needsSigning = $derived(store.needsSigning);
 
   const bulk = $derived(
     store.build?.running === true && store.build.kind === "rebuild_all",

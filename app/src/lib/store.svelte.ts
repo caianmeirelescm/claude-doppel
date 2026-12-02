@@ -102,9 +102,19 @@ export class AppStore {
   count = $derived(this.status?.instance_count ?? this.instances.length);
   max = $derived(this.status?.max_instances ?? this.list?.max_instances ?? 10);
   limitReached = $derived(this.count >= this.max);
-  canBuild = $derived(this.status?.base != null && !this.busy);
+  /** The default local certificate is selected but not usable yet: every build would fail until setup. */
+  needsSigning = $derived(
+    this.status?.signing.choice === "doppel-local" &&
+      this.status.signing.ready === false,
+  );
+  canBuild = $derived(
+    this.status?.base != null && !this.busy && !this.needsSigning,
+  );
   canCreate = $derived(
-    this.status?.can_create === true && !this.limitReached && !this.busy,
+    this.status?.can_create === true &&
+      !this.limitReached &&
+      !this.busy &&
+      !this.needsSigning,
   );
 
   // ---- lifecycle --------------------------------------------------------------------------------
