@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Doppel for Claude (monochrome)</title>
+  <defs>
+    <!-- Cuts a gap around the front window so the back window reads as "behind" -->
+    <mask id="behind" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <rect x="378" y="410" width="420" height="388" rx="76" fill="#000"/>
+    </mask>
+    <!-- Cuts the title bar line out of the front window -->
+    <mask id="bar" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <rect x="402" y="514" width="372" height="22" fill="#000"/>
+    </mask>
+  </defs>
+  <!-- Template image: pure black on transparent -->
+  <g fill="#000">
+    <rect x="250" y="250" width="372" height="340" rx="52" mask="url(#behind)"/>
+    <rect x="402" y="434" width="372" height="340" rx="52" mask="url(#bar)"/>
+  </g>
+</svg>
