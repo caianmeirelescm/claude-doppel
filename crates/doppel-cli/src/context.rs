@@ -16,6 +16,9 @@ use crate::notify;
 /// app is rebuilt next to where it already lives).
 pub type PlatformFactory = Arc<dyn Fn(&Path) -> Result<Box<dyn Platform>> + Send + Sync>;
 
+/// Environment variable that makes the instance launcher skip its update prompt for one launch.
+pub const SKIP_UPDATE_CHECK_ENV: &str = "DOPPEL_SKIP_UPDATE_CHECK";
+
 /// The global settings of a run: the global flags and environment variables of the command line.
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -133,6 +136,20 @@ impl Context {
         (self.factory)(dest_dir)
     }
 
+    /// The backend to build an existing instance with: it builds into the folder the app already lives in, so a
+    /// rebuild (or a rename) of an instance adopted in `~/Applications` does not leave a second copy in the
+    /// default apps folder. Falls back to the main backend when the app path has no parent folder.
+    pub fn platform_for_instance(&self, instance: &Instance) -> Result<Box<dyn Platform>> {
+        match instance
+            .app_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+        {
+            Some(dir) => self.platform_for(dir),
+            None => self.platform_for(&self.apps_dir),
+        }
+    }
+
     /// Where the app of an instance with this name is built: `<apps_dir>/<name>.app`.
     #[must_use]
     pub fn app_path_for(&self, name: &str) -> PathBuf {
@@ -173,6 +190,20 @@ impl Context {
             return Ok(());
         }
         Ok(self.platform.launch(instance)?)
+    }
+
+    /// Opens an instance and asks its launcher to skip the update prompt for this one launch (or only prints
+    /// that it would, in dry-run mode). For the recovery launch after an accepted update failed: without it the
+    /// old launcher would offer the same update again.
+    pub fn launch_skipping_update_check(&self, instance: &Instance) -> Result<()> {
+        if self.dry_run {
+            println!(
+                "dry-run: launch {} env {SKIP_UPDATE_CHECK_ENV}=1",
+                instance.app_path.display()
+            );
+            return Ok(());
+        }
+        Ok(self.platform.launch_skipping_update_check(instance)?)
     }
 
     /// Asks an instance to quit (or only prints that it would, in dry-run mode).

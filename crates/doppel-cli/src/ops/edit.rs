@@ -77,6 +77,9 @@ pub fn edit(
 ) -> Result<EditOutcome> {
     let old = ctx.store.find(key)?;
     let home = ctx.home_dir();
+    // Build where the app already lives: a rename keeps the folder, and an instance adopted in
+    // `~/Applications` does not get a second copy in the default apps folder.
+    let platform = ctx.platform_for_instance(&old)?;
 
     let new_name = request
         .name
@@ -156,18 +159,20 @@ pub fn edit(
         });
     }
 
-    match build_instance(ctx, ctx.platform(), &updated, progress) {
+    match build_instance(ctx, platform.as_ref(), &updated, progress) {
         Ok((built, mut warnings)) => {
             if !same_app(&old.app_path, &built.app_path) {
                 // The old app moves to the Trash only now that the new one is in place and verified.
-                if let Err(e) = ctx.platform().delete(&old, true) {
+                if let Err(e) = platform.delete(&old, true) {
                     warnings.push(format!(
                         "the new app is ready, but the old one at {} could not be moved to the Trash: {e}",
                         old.app_path.display()
                     ));
                 }
             }
-            if built.icon != old.icon {
+            // The old managed image goes away only when the new icon no longer points at that same file (a
+            // badge-only edit keeps the image, and later rebuilds still need it).
+            if !same_custom_image(&built.icon, &old.icon) {
                 icon::discard_managed(&home, &old.icon);
             }
             Ok(EditOutcome {
@@ -184,6 +189,14 @@ pub fn edit(
             Err(error)
         }
     }
+}
+
+/// Whether both icons use the same custom image file.
+fn same_custom_image(a: &doppel_core::IconSpec, b: &doppel_core::IconSpec) -> bool {
+    matches!(
+        (&a.kind, &b.kind),
+        (IconKind::Custom { png_path: x }, IconKind::Custom { png_path: y }) if x == y
+    )
 }
 
 fn discard(home: &Path, copied: Option<&Path>) {
@@ -463,6 +476,109 @@ mod tests {
         assert!(matches!(second.instance.icon.kind, IconKind::Preset { .. }));
         assert!(!first_copy.exists(), "the old copy is cleaned up");
         assert!(png.exists(), "the user's file is never touched");
+    }
+
+    #[test]
+    fn a_rename_of_an_instance_in_another_folder_stays_in_that_folder() {
+        let env = Env::new();
+        let instance = made(&env, "Work");
+        let elsewhere = env.move_app_elsewhere(&instance);
+        let outcome = edit(
+            &env.ctx,
+            "work",
+            EditRequest {
+                name: Some("Office".into()),
+                ..EditRequest::default()
+            },
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(outcome.instance.app_path, elsewhere.join("Office.app"));
+        assert!(elsewhere.join("Office.app").is_dir());
+        assert!(
+            !elsewhere.join("Work.app").exists(),
+            "the old app is removed"
+        );
+        assert!(!env.ctx.apps_dir.join("Office.app").exists());
+    }
+
+    #[test]
+    fn an_icon_edit_of_an_instance_in_another_folder_builds_there() {
+        let env = Env::new();
+        let instance = made(&env, "Work");
+        let elsewhere = env.move_app_elsewhere(&instance);
+        let outcome = edit(
+            &env.ctx,
+            "work",
+            EditRequest {
+                badge: BadgeChange::Set("W".into()),
+                ..EditRequest::default()
+            },
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(outcome.instance.app_path, elsewhere.join("Work.app"));
+        assert!(!env.ctx.apps_dir.join("Work.app").exists());
+    }
+
+    #[test]
+    fn a_badge_only_edit_keeps_the_managed_custom_image() {
+        let env = Env::new();
+        made(&env, "Work");
+        let png = env.dir.path().join("pic.png");
+        fs::write(&png, b"1").unwrap();
+        let with_image = edit(
+            &env.ctx,
+            "Work",
+            EditRequest {
+                icon: Some(IconChoice::Image(png)),
+                ..Default::default()
+            },
+            &mut |_| {},
+        )
+        .unwrap();
+        let IconKind::Custom { png_path } = with_image.instance.icon.kind.clone() else {
+            panic!("custom icon expected")
+        };
+        assert!(png_path.is_file());
+
+        let badged = edit(
+            &env.ctx,
+            "Work",
+            EditRequest {
+                badge: BadgeChange::Set("W".into()),
+                ..Default::default()
+            },
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(badged.instance.icon.badge.as_deref(), Some("W"));
+        assert!(
+            png_path.is_file(),
+            "a badge change must not delete the custom image"
+        );
+        assert_eq!(badged.instance.icon.kind, with_image.instance.icon.kind);
+
+        // The next rebuild (and clearing the badge) still finds the image.
+        let cleared = edit(
+            &env.ctx,
+            "Work",
+            EditRequest {
+                badge: BadgeChange::Clear,
+                ..Default::default()
+            },
+            &mut |_| {},
+        )
+        .unwrap();
+        assert!(png_path.is_file());
+        assert_eq!(
+            cleared.instance.icon.kind,
+            IconKind::Custom {
+                png_path: png_path.clone()
+            }
+        );
+        let stored = env.ctx.store.find("work").unwrap();
+        assert!(matches!(&stored.icon.kind, IconKind::Custom { png_path: p } if p.is_file()));
     }
 
     #[cfg(unix)]

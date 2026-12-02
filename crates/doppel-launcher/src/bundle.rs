@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 pub const KEY_INSTANCE_ID: &str = "DoppelInstanceId";
 /// Info.plist key written by the builder with the instance data dir (fallback when the store is gone).
 pub const KEY_DATA_DIR: &str = "DoppelDataDir";
+/// Info.plist key written by the builder with the instance's `CLAUDE_CONFIG_DIR` (fallback when the store is
+/// gone, so Claude Code keeps its own config folder instead of silently using the shared `~/.claude`).
+pub const KEY_CLAUDE_CONFIG_DIR: &str = "DoppelClaudeConfigDir";
 /// Info.plist key with the marketing version of an app.
 pub const KEY_VERSION: &str = "CFBundleShortVersionString";
 
@@ -21,6 +24,8 @@ pub struct OwnBundle {
     pub instance_id: Option<String>,
     /// `DoppelDataDir`, if the plist has it.
     pub data_dir: Option<PathBuf>,
+    /// `DoppelClaudeConfigDir`, if the plist has it (older builds do not write it).
+    pub claude_config_dir: Option<PathBuf>,
 }
 
 /// Inspects the bundle that `exe` (`<App>/Contents/MacOS/Claude`) belongs to.
@@ -34,6 +39,9 @@ pub fn inspect(exe: &Path) -> OwnBundle {
         real_binary: macos_dir.join(REAL_BINARY),
         instance_id: read_string(&plist_path, KEY_INSTANCE_ID),
         data_dir: read_string(&plist_path, KEY_DATA_DIR).map(PathBuf::from),
+        claude_config_dir: read_string(&plist_path, KEY_CLAUDE_CONFIG_DIR)
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute()),
     }
 }
 
@@ -79,11 +87,16 @@ mod tests {
         fs::create_dir_all(contents.join("MacOS")).unwrap();
         write_plist(
             &contents.join("Info.plist"),
-            &[(KEY_INSTANCE_ID, "abc"), (KEY_DATA_DIR, "/data/x")],
+            &[
+                (KEY_INSTANCE_ID, "abc"),
+                (KEY_DATA_DIR, "/data/x"),
+                (KEY_CLAUDE_CONFIG_DIR, "/cfg/x"),
+            ],
         );
         let bundle = inspect(&contents.join("MacOS/Claude"));
         assert_eq!(bundle.instance_id.as_deref(), Some("abc"));
         assert_eq!(bundle.data_dir, Some(PathBuf::from("/data/x")));
+        assert_eq!(bundle.claude_config_dir, Some(PathBuf::from("/cfg/x")));
         assert!(bundle.real_binary.ends_with("MacOS/Claude-bin"));
     }
 
@@ -93,6 +106,22 @@ mod tests {
         let bundle = inspect(&dir.path().join("MacOS/Claude"));
         assert_eq!(bundle.instance_id, None);
         assert_eq!(bundle.data_dir, None);
+        assert_eq!(bundle.claude_config_dir, None);
+    }
+
+    #[test]
+    fn a_relative_config_dir_in_the_plist_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let contents = dir.path().join("X.app/Contents");
+        fs::create_dir_all(contents.join("MacOS")).unwrap();
+        write_plist(
+            &contents.join("Info.plist"),
+            &[(KEY_CLAUDE_CONFIG_DIR, "cfg")],
+        );
+        assert_eq!(
+            inspect(&contents.join("MacOS/Claude")).claude_config_dir,
+            None
+        );
     }
 
     #[test]

@@ -103,8 +103,9 @@ pub fn wait_until_stopped(
 /// Rebuilds the instance identified by `key`.
 ///
 /// With `options.launch` the call first waits for the instance to exit, then builds, and opens it. If the build
-/// fails the error is returned, but the old instance is still opened and, with `options.notify`, the error is
-/// shown in a notification.
+/// fails the error is returned, but the old instance is still opened (with the launcher's update prompt skipped
+/// for that one launch, so the update the user just accepted is not offered again) and, with `options.notify`,
+/// the error is shown in a notification. The app is rebuilt in the folder it already lives in.
 pub fn rebuild(
     ctx: &Context,
     key: &str,
@@ -146,9 +147,11 @@ pub fn rebuild(
                         ),
                     );
                 }
-                // The launcher that asked for this rebuild has exited: do not leave the user without the app.
+                // The launcher that asked for this rebuild has exited: do not leave the user without the app. The
+                // old launcher would offer the same update again (and loop forever if it keeps failing), so
+                // this one launch skips the prompt.
                 if instance.app_path.is_dir() {
-                    let _ = ctx.launch(&instance);
+                    let _ = ctx.launch_skipping_update_check(&instance);
                 }
             }
             Err(error)
@@ -162,11 +165,13 @@ fn build_now(
     options: &RebuildOptions,
     progress: Progress<'_>,
 ) -> Result<(Instance, Vec<String>)> {
+    // Build where the app already lives (an instance adopted in `~/Applications` stays there).
+    let platform = ctx.platform_for_instance(instance)?;
     if options.launch {
         // Still running means the launcher is on its way out; if it never stops, the build reports it.
-        wait_until_stopped(ctx.platform(), instance, options.wait, options.poll)?;
+        wait_until_stopped(platform.as_ref(), instance, options.wait, options.poll)?;
     }
-    build_instance(ctx, ctx.platform(), instance, progress)
+    build_instance(ctx, platform.as_ref(), instance, progress)
 }
 
 /// Rebuilds several instances, one after the other, collecting each result; it keeps going after a failure.
@@ -208,6 +213,7 @@ mod tests {
     use super::super::testing::Env;
     use super::*;
     use doppel_core::IconSpec;
+    use std::path::Path;
 
     fn made(env: &Env, name: &str) -> Instance {
         create(
@@ -289,11 +295,44 @@ mod tests {
         let err = rebuild(&env.ctx, "Work", &options, &mut |_| {}).unwrap_err();
         assert!(err.to_string().contains("failed on purpose"));
         let events = env.events();
-        assert_eq!(events.last().unwrap(), "launch Work", "{events:?}");
-        // Without --launch a failure does not open anything.
+        assert_eq!(
+            events.last().unwrap(),
+            "launch Work (skip update check)",
+            "the recovery launch must not offer the same update again: {events:?}"
+        );
+        // Without --launch a failure does not open anything (the recovery launch is only for --launch).
         let before = env.events().len();
         assert!(rebuild(&env.ctx, "Work", &fast(), &mut |_| {}).is_err());
         assert_eq!(env.events().len(), before + 1, "only the build attempt");
+    }
+
+    #[test]
+    fn a_build_records_where_the_base_app_was_found() {
+        let env = Env::new();
+        assert_eq!(env.ctx.settings().unwrap().resolved_base_app_path, None);
+        made(&env, "Work");
+        let resolved = env.ctx.settings().unwrap().resolved_base_app_path;
+        assert_eq!(resolved.as_deref(), Some(Path::new("/fake/Claude.app")));
+        // It is bookkeeping: the explicit setting stays untouched.
+        assert_eq!(env.ctx.settings().unwrap().base_app_path, None);
+    }
+
+    #[test]
+    fn rebuild_builds_in_the_folder_where_the_app_already_lives() {
+        let env = Env::new();
+        let instance = made(&env, "Work");
+        let elsewhere = env.move_app_elsewhere(&instance);
+        let outcome = rebuild(&env.ctx, "work", &fast(), &mut |_| {}).unwrap();
+        assert_eq!(outcome.instance.app_path, elsewhere.join("Work.app"));
+        assert!(elsewhere.join("Work.app/Contents/marker").is_file());
+        assert!(
+            !env.ctx.apps_dir.join("Work.app").exists(),
+            "no second copy in the default apps folder"
+        );
+        assert_eq!(
+            env.ctx.store.find("work").unwrap().app_path,
+            elsewhere.join("Work.app")
+        );
     }
 
     #[test]

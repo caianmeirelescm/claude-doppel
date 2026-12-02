@@ -35,19 +35,30 @@ impl Answer {
     }
 }
 
+/// Test guard: with `DOPPEL_TEST_NO_UI=1` any attempt to show a dialog panics instead of putting a real window
+/// on the screen of whoever runs the tests. Every test that starts a launcher sets it.
+fn forbid_ui_in_tests(what: &str) {
+    if std::env::var_os("DOPPEL_TEST_NO_UI").is_some_and(|v| !v.is_empty() && v != "0") {
+        panic!("DOPPEL_TEST_NO_UI is set: refusing to show a dialog ({what})");
+    }
+}
+
 /// Asks whether to rebuild `name` now that Claude went from `old` to `new`.
 #[must_use]
 pub fn ask_update(name: &str, old: &str, new: &str) -> Answer {
+    forbid_ui_in_tests("update prompt");
     imp::ask_update(&strings::update_body(name, old, new))
 }
 
 /// Shows an informational message.
 pub fn info(message: &str) {
+    forbid_ui_in_tests("info");
     imp::notice(message, false);
 }
 
 /// Shows an error message.
 pub fn error(message: &str) {
+    forbid_ui_in_tests("error");
     imp::notice(message, true);
 }
 

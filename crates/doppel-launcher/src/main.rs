@@ -6,9 +6,14 @@
 //! store, base app or CLI just means "launch". The one thing it refuses to do is start `Claude-bin` without an
 //! explicit data dir, because that would open the official app's (work) account data.
 //!
+//! `DOPPEL_SKIP_UPDATE_CHECK=1` (set by `doppel rebuild --launch` when it reopens an instance after a failed
+//! update, through `open --env`) skips the update prompt for that one launch, so the update the user just
+//! accepted is not offered again in an endless loop. The variable is removed from the environment of
+//! `Claude-bin`.
+//!
 //! Test hooks: `DOPPEL_DRY_RUN=1` prints what would happen (`decision=…`, `answer=…`, `spawn=…`, `env …`,
 //! `exec=…`) instead of doing it; together with it `DOPPEL_DIALOG_ANSWER=update|later|skip` answers the dialog
-//! without UI. `DOPPEL_HOME` points at the store folder, `DOPPEL_BASE_APP` overrides the base app path and
+//! without UI (`DOPPEL_TEST_NO_UI=1` makes any real dialog panic instead, for tests). `DOPPEL_HOME` points at the store folder, `DOPPEL_BASE_APP` overrides the base app path and
 //! `DOPPEL_CLI` the `doppel` executable.
 
 mod bundle;
@@ -26,8 +31,11 @@ use doppel_core::{Instance, Store, StoreData, Version};
 
 use dialog::Answer;
 
-/// Default location of the official app when neither `DOPPEL_BASE_APP` nor the settings name one.
+/// Default locations of the official app (after `~/Applications`, which is tried first when `HOME` is set).
 const DEFAULT_BASE_APP: &str = "/Applications/Claude.app";
+
+/// Environment variable that skips the update prompt for one launch.
+const SKIP_UPDATE_CHECK_ENV: &str = "DOPPEL_SKIP_UPDATE_CHECK";
 
 /// Flag that prints the launcher version. Deliberately not `--version`: every other argument is forwarded to
 /// Electron, which has its own `--version`.
@@ -46,6 +54,7 @@ fn main() -> ExitCode {
 struct Launcher {
     dry_run: bool,
     test_answer: Option<Answer>,
+    skip_update_check: bool,
 }
 
 impl Launcher {
@@ -56,9 +65,12 @@ impl Launcher {
             .then(|| env::var("DOPPEL_DIALOG_ANSWER").ok())
             .flatten()
             .map(|value| Answer::from_test_value(&value));
+        let skip_update_check =
+            env::var(SKIP_UPDATE_CHECK_ENV).is_ok_and(|v| !v.is_empty() && v != "0");
         Self {
             dry_run,
             test_answer,
+            skip_update_check,
         }
     }
 
@@ -98,6 +110,8 @@ impl Launcher {
 
         if running::is_running(&data_dir) {
             self.emit("decision=already-running");
+        } else if self.skip_update_check {
+            self.emit("decision=skip-update-check");
         } else if let (Some(instance), Some(store), Some(data)) = (instance, &store, &data) {
             if let Some(base) = pending_update(instance, data) {
                 self.emit("decision=prompt-update");
@@ -111,12 +125,14 @@ impl Launcher {
             self.emit("decision=launch");
         }
 
-        self.launch(
-            &own.real_binary,
-            &data_dir,
-            &args,
-            instance.and_then(|i| i.claude_config_dir.as_deref()),
-        )
+        // The store is the source of truth while it is readable (the user may have changed the folder, or gone
+        // back to the shared `~/.claude`, without a rebuild). Only when the instance cannot be read from the
+        // store does the folder recorded in the Info.plist keep Claude Code isolated.
+        let config_dir = match instance {
+            Some(instance) => instance.claude_config_dir.as_deref(),
+            None => own.claude_config_dir.as_deref(),
+        };
+        self.launch(&own.real_binary, &data_dir, &args, config_dir)
     }
 
     /// Asks the user and acts on the answer.
@@ -198,6 +214,8 @@ impl Launcher {
 
         let mut command = Command::new(real_binary);
         command.arg(&data_flag).args(args);
+        // One-launch switch for this launcher only: Claude and its children must not inherit it.
+        command.env_remove(SKIP_UPDATE_CHECK_ENV);
         if let Some(dir) = config_dir {
             command.env("CLAUDE_CONFIG_DIR", dir);
         }
@@ -229,18 +247,42 @@ fn pending_update(instance: &Instance, data: &StoreData) -> Option<Version> {
     if !instance.update_check || instance.built_from_version.is_none() {
         return None;
     }
-    let base_app = base_app_path(data);
-    let version = Version::parse(&bundle::base_version(&base_app)?).ok()?;
+    let candidates = base_app_candidates(
+        env::var_os("DOPPEL_BASE_APP"),
+        &data.settings,
+        env::var_os("HOME").map(PathBuf::from).as_deref(),
+    );
+    // The first candidate that is a readable official app wins; an instance bundle is never one.
+    let version = candidates
+        .iter()
+        .find_map(|app| bundle::base_version(app))
+        .and_then(|text| Version::parse(&text).ok())?;
     instance.should_prompt_update(&version).then_some(version)
 }
 
-/// `DOPPEL_BASE_APP`, then the settings, then the standard location.
-fn base_app_path(data: &StoreData) -> PathBuf {
-    env::var_os("DOPPEL_BASE_APP")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| data.settings.base_app_path.clone())
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_BASE_APP))
+/// Where to look for the official app, in order: `DOPPEL_BASE_APP`, the user's explicit `base_app_path`, the
+/// path the CLI resolved at the last build, `~/Applications/Claude.app`, `/Applications/Claude.app`.
+///
+/// An explicit choice (the environment variable, then the setting) is exclusive: if it points at nothing, there
+/// is no update check, exactly like the CLI, which then reports the base app as missing. No search (`mdfind`)
+/// happens here, so the launcher stays fast.
+fn base_app_candidates(
+    env_override: Option<OsString>,
+    settings: &doppel_core::Settings,
+    home: Option<&Path>,
+) -> Vec<PathBuf> {
+    if let Some(explicit) = env_override.filter(|value| !value.is_empty()) {
+        return vec![PathBuf::from(explicit)];
+    }
+    if let Some(explicit) = &settings.base_app_path {
+        return vec![explicit.clone()];
+    }
+    let mut list: Vec<PathBuf> = settings.resolved_base_app_path.iter().cloned().collect();
+    if let Some(home) = home.filter(|home| home.is_absolute()) {
+        list.push(home.join("Applications/Claude.app"));
+    }
+    list.push(PathBuf::from(DEFAULT_BASE_APP));
+    list
 }
 
 /// Runs `<cli> rebuild <id> --launch` in its own process group with no stdio, so it survives this process.
@@ -275,5 +317,70 @@ fn exec(mut command: Command) -> ExitCode {
             dialog::error(&format!("Could not start Claude: {err}"));
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn paths(list: Vec<PathBuf>) -> Vec<String> {
+        list.iter().map(|p| p.display().to_string()).collect()
+    }
+
+    #[test]
+    fn the_base_app_lookup_order_is_fixed() {
+        let settings = doppel_core::Settings {
+            resolved_base_app_path: Some("/found/Claude.app".into()),
+            ..doppel_core::Settings::default()
+        };
+        assert_eq!(
+            paths(base_app_candidates(
+                None,
+                &settings,
+                Some(Path::new("/home/u"))
+            )),
+            [
+                "/found/Claude.app",
+                "/home/u/Applications/Claude.app",
+                "/Applications/Claude.app"
+            ]
+        );
+        // Without a resolved path or a home folder only the standard location is left.
+        assert_eq!(
+            paths(base_app_candidates(
+                None,
+                &doppel_core::Settings::default(),
+                None
+            )),
+            ["/Applications/Claude.app"]
+        );
+    }
+
+    #[test]
+    fn explicit_choices_are_exclusive() {
+        let settings = doppel_core::Settings {
+            base_app_path: Some("/mine/Claude.app".into()),
+            resolved_base_app_path: Some("/found/Claude.app".into()),
+            ..doppel_core::Settings::default()
+        };
+        let home = Some(Path::new("/home/u"));
+        assert_eq!(
+            paths(base_app_candidates(None, &settings, home)),
+            ["/mine/Claude.app"]
+        );
+        assert_eq!(
+            paths(base_app_candidates(
+                Some("/env/Claude.app".into()),
+                &settings,
+                home
+            )),
+            ["/env/Claude.app"]
+        );
+        // An empty variable counts as unset.
+        assert_eq!(
+            paths(base_app_candidates(Some(OsString::new()), &settings, home)),
+            ["/mine/Claude.app"]
+        );
     }
 }

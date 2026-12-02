@@ -1,5 +1,6 @@
 //! Running state of an instance: detect, quit, open.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -86,16 +87,28 @@ pub fn quit_app(app: &Path, bundle_id: &str) -> Result<()> {
 
 /// `open -a <app>`.
 pub fn open_app(app: &Path) -> Result<()> {
+    open_app_with_env(app, &[])
+}
+
+/// `open --env NAME=value ... -a <app>`: opens the app with extra environment variables (macOS 13 and later,
+/// the minimum version of Doppel). They only apply to this launch.
+pub fn open_app_with_env(app: &Path, env: &[(&str, &str)]) -> Result<()> {
     if !app.is_dir() {
         return Err(Error::Platform(format!("{} does not exist", app.display())));
     }
-    cmd::run_ok(
-        "opening the app",
-        OPEN,
-        ["-a".as_ref(), app.as_os_str()],
-        SHORT,
-    )
-    .map(|_| ())
+    cmd::run_ok("opening the app", OPEN, open_args(app, env), SHORT).map(|_| ())
+}
+
+/// The arguments of `open` for [`open_app_with_env`].
+fn open_args(app: &Path, env: &[(&str, &str)]) -> Vec<OsString> {
+    let mut args = Vec::new();
+    for (name, value) in env {
+        args.push(OsString::from("--env"));
+        args.push(OsString::from(format!("{name}={value}")));
+    }
+    args.push(OsString::from("-a"));
+    args.push(app.as_os_str().to_owned());
+    args
 }
 
 #[cfg(test)]
@@ -145,6 +158,22 @@ mod tests {
         }
         // A valid id for an app that is not running is a no-op (and never starts anything).
         quit_app(app, "com.example.not-running").unwrap();
+    }
+
+    #[test]
+    fn open_passes_the_environment_before_the_app() {
+        let args = open_args(
+            Path::new("/x/Work.app"),
+            &[("DOPPEL_SKIP_UPDATE_CHECK", "1")],
+        );
+        assert_eq!(
+            args,
+            ["--env", "DOPPEL_SKIP_UPDATE_CHECK=1", "-a", "/x/Work.app"]
+        );
+        assert_eq!(
+            open_args(Path::new("/x/Work.app"), &[]),
+            ["-a", "/x/Work.app"]
+        );
     }
 
     #[test]
