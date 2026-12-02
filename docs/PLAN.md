@@ -1,6 +1,9 @@
 # Doppel for Claude — gerenciador de instâncias do Claude Desktop
 
-> **Status (2026-12-02):** implementado na branch `feature/doppel-plan` — marcos M0 a M6 (inclusive empacotamento, instalação do comando `doppel` e workflow de release). Pendente: verificação de ponta a ponta do Cowork e do passo de confiança do certificado numa máquina real, Developer ID/notarização, Windows e Linux (M7/M8). O primeiro release ainda não foi publicado.
+> **Status (2026-12-02):** M0 a M6 concluídos e **v0.1.0 publicada** (PRs #1 e #2). Além do plano original: redesign
+> Liquid Glass seguindo as diretrizes do macOS 27 (`docs/DESIGN.md`), restauração de instâncias excluídas com os dados
+> mantidos, instalação em uma linha (`install.sh`) e release automática quando a versão muda. Pendências viram issues
+> no GitHub. Ver "Decisões tomadas durante a implementação" no fim deste documento.
 
 ## Context
 
@@ -205,3 +208,25 @@ Por padrão, as instâncias isolam só o login. O Claude Code e o Cowork embutid
   7. Tentar criar uma 11ª instância e confirmar que é bloqueado.
   8. Excluir com e sem manter os dados.
 - **Repositório:** o repo `caianmeirelescm/claude-doppel` está público, a CI passa nos três SOs, e o README foi seguido do zero numa conta de usuário limpa do macOS (instalar → criar instância → logar) sem passos faltando.
+
+## Decisões tomadas durante a implementação (2026-12-02)
+
+- **Assinatura:** o padrão é o certificado local "Doppel Local Signing" criado na máquina (validade de 20 anos);
+  Apple Development é opcional; ad-hoc é o último recurso. Testado de verdade: as permissões de privacidade (TCC)
+  persistem entre rebuilds. Detalhes em `docs/signing.md`.
+- **Entitlements:** os 10 não restritos (inclusive `virtualization`) são reaplicados; os do time da Anthropic
+  (`application-identifier`, `team-identifier`, `keychain-access-groups`) não podem ser usados por uma cópia
+  re-assinada. Consequência conhecida: a instância **não consegue vincular o computador** a uma sessão do Claude
+  (chave de hardware no grupo restrito), então pastas locais não podem ser anexadas ao Cowork numa instância.
+- **Design:** Liquid Glass no macOS seguindo o macOS 27 (vidro só na camada de controles; cards opacos); o porte
+  para Windows usará Fluent/WinUI 3, verificando as diretrizes atuais da Microsoft antes.
+- **Pasta das instâncias:** `/Applications` se tiver permissão de escrita, senão `~/Applications`, igual ao instalador.
+- **Exclusão e restauração:** excluir mantendo os dados registra a instância; "Restore a deleted instance…" /
+  `doppel restore` a traz de volta com o mesmo slug, bundle id e pasta de dados.
+- **Distribuição sem Developer ID:** `install.sh` baixa com `curl` (sem o atributo de quarentena) e confere o
+  SHA-256; o `.dmg` exige "Abrir Mesmo Assim" no macOS 15+. Notarização fica opcional no roadmap.
+- **Releases:** publicadas automaticamente quando um push na `main` traz uma versão sem tag (bump de versão = publicar,
+  só com OK do usuário); uma publicação por vez (`queue: max`), tag criada no commit do build, pré-releases nunca
+  viram "latest".
+- **Linux:** existe o Claude Desktop oficial para Linux em beta (`.deb`, Ubuntu/Debian); o porte usará atalhos
+  `.desktop` com `--user-data-dir` (ver `docs/PORTING.md`).
