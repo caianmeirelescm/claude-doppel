@@ -75,6 +75,19 @@ Estes recursos são da máquina real do usuário. Nenhum worker usa sem OK, e no
 - Keychain: nunca leia itens (incluindo "Claude Safe Storage").
 - Ferramentas de sistema (`brew install`, mudanças em `~/.zprofile` etc.): só com OK.
 
+## Testes: regras aprendidas na prática
+
+- **Nenhum teste mostra nada real na tela**: nada de diálogos, notificações ou apps abrindo. Processos filhos
+  (launcher, `doppel`) rodam com `DOPPEL_TEST_NO_UI=1`; testes do app usam `Context::quiet()`; o `doppel-cli`
+  silencia sob `cfg!(test)`. Isso já vazou duas vezes (diálogo "Update “Work”" e notificações "Work was updated").
+- **Nunca execute binários de `/Applications`** (nem o Claude oficial nem instâncias reais): uma vez um worker abriu
+  o Claude oficial em cima do perfil da conta da empresa. Smoke tests só em cópias temporárias, com
+  `--user-data-dir` temporário.
+- **Windows na CI**: compila tudo (clippy), mas só roda os testes dos crates neutros (`doppel-core`,
+  `doppel-icons`, `doppel-platform`, `doppel-app`) até existir o porte (ver `docs/PORTING.md`).
+- **Fixtures portáveis**: caminhos sob pastas temporárias (nunca `"/foo"` literal em crates neutros) e blocos
+  `#[cfg(unix)]` sem deixar `use` sobrando quando compilados fora — foi a causa das falhas recorrentes no Windows.
+
 ## Privacidade
 
 Nada pessoal no repositório: nada de nomes de certificado, e-mails, IDs de time, caminhos absolutos da máquina
