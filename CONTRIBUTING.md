@@ -54,9 +54,15 @@ pnpm -C app check
 pnpm -C app test
 node scripts/check-versions.mjs     # the three versions must match (also run by `pnpm -C app test`)
 node scripts/check-links.mjs        # relative links in the Markdown files must resolve
-node --test scripts/release.test.mjs  # the release helper scripts (tag needed, notes from the changelog)
+node --test scripts/release.test.mjs  # the release helper scripts (tag needed, notes, prerelease/latest flags)
+bash scripts/test-release.sh        # release-plan.sh and release-publish.sh against a stubbed `gh`
 bash scripts/test-install.sh        # install.sh against fake releases, in temp folders (macOS only)
 ```
+
+Tests never put a real notification or dialog on your screen: `doppel-cli` skips notifications under `cfg!(test)`,
+the tests of `doppel-app` open their contexts with `Context::quiet()`, and every test that starts the `doppel`
+binary or a launcher sets `DOPPEL_TEST_NO_UI=1` on it (CI sets it for the whole job as well). Nothing sets it for
+`cargo run`, so a development run behaves like the real thing.
 
 The frontend tests (Vitest and Testing Library on jsdom) run against the in-memory backend `app/src/lib/mock.ts`.
 That backend is used only outside Tauri.
@@ -143,7 +149,12 @@ You can also start the workflow by hand from the Actions tab (`workflow_dispatch
 on another branch it only builds and uploads the files as a workflow artifact (a dry run). A `vX.Y.Z` tag pushed by
 hand still works (it must match the version, and a release that is already published is left alone).
 If a run fails after the draft release was created, fix the cause and re-run it: it reuses the draft and publishes
-only when every file is attached.
+only when every file is attached. Publishing is a separate job that looks the exact tag up again before every change
+and does nothing when the release is already published, so re-running an old run can never overwrite a release.
+Publishing is serialized per version, and dry runs are not serialized at all.
+A version with a suffix (`0.2.0-rc.1`) is published as a prerelease and never as "latest" (the installer, which asks
+for `/releases/latest`, never picks it; `DOPPEL_VERSION=v0.2.0-rc.1` installs it on purpose). A stable version is marked
+"latest" only when it is greater than every published stable release, so a backported `0.1.1` after `0.2.0` is not.
 
 Releases are only ad-hoc signed and not notarized, and the workflow needs no secrets. When a Developer ID and
 notarization are set up, the commented `APPLE_*` placeholders in the workflow show where the repository secrets

@@ -69,9 +69,10 @@ curl -fsSL https://raw.githubusercontent.com/caianmeirelescm/claude-doppel/main/
 
 O script baixa a última release do GitHub, confere o checksum SHA-256 e instala o **Doppel for Claude** em
 `/Applications` (ou em `~/Applications`, se você não puder escrever em `/Applications`). Ele não precisa de direitos
-de administrador, se recusa a rodar enquanto o Doppel estiver aberto e só substitui um Doppel for Claude mais
-antigo. Defina `DOPPEL_VERSION=v0.1.0` para instalar uma versão específica ou `DOPPEL_INSTALL_DIR=<pasta>` para
-escolher a pasta.
+de administrador, se recusa a rodar enquanto o Doppel estiver aberto ou enquanto outro instalador estiver
+trabalhando na mesma pasta, e só substitui um Doppel for Claude mais antigo. "Última" significa a última release
+estável: uma pré-release (por exemplo `v0.2.0-rc.1`) nunca é escolhida. Defina `DOPPEL_VERSION=v0.1.0` para
+instalar uma versão específica (inclusive uma pré-release) ou `DOPPEL_INSTALL_DIR=<pasta>` para escolher a pasta.
 
 Por que isto não dispara o aviso de "desenvolvedor não identificado" do macOS: o macOS marca os arquivos baixados
 por um *navegador* com um atributo de quarentena (`com.apple.quarantine`), e o Gatekeeper bloqueia um app em
@@ -282,7 +283,8 @@ opções: `--no-update-check` (`create`) ou `--update-check on|off` (`edit`), `-
 `--no-claude-config-dir` no `edit`), e `--launch` no `create`.
 
 Opções globais, aceitas por todos os comandos: `--apps-dir <DIR>` (onde os apps das instâncias ficam; padrão
-`/Applications`), `--data-root <DIR>`, `--launcher <FILE>`, `--no-register` e `--no-amfi-smoke`. Elas existem para
+`/Applications`, ou `~/Applications` quando você não pode escrever em `/Applications`, a mesma regra do instalador,
+então o app e a CLI concordam), `--data-root <DIR>`, `--launcher <FILE>`, `--no-register` e `--no-amfi-smoke`. Elas existem para
 testes e usuários avançados. `doppel <command> --help` documenta cada comando.
 
 Exemplos:
@@ -308,7 +310,7 @@ recusada e `rebuild --all` com falhas), `2` linha de comando inválida, `3` o ap
 ## Como funciona
 
 - **Uma cópia por conta.** Uma instância é uma cópia do `Claude.app` instalado com bundle identifier
-  (`com.anthropic.claudefordesktop.doppel.<slug>`), nome de exibição e ícone próprios, colocada em `/Applications`.
+  (`com.anthropic.claudefordesktop.doppel.<slug>`), nome de exibição e ícone próprios, colocada em `/Applications` (ou em `~/Applications`, se você não puder escrever em `/Applications`).
 - **`--user-data-dir`.** O Electron guarda todos os seus dados em uma pasta. A instância inicia o Claude com
   `--user-data-dir=~/Library/Application Support/Claude-<slug>`, então cada conta tem seu próprio login, conversas e
   configurações. O nome da pasta e o bundle id nunca mudam depois da criação, mesmo que você renomeie a instância.

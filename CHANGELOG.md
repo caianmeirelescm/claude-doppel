@@ -44,7 +44,10 @@ First public version (0.1.0), macOS only.
   automatically when a push to `main` carries a version that has no tag yet (the release notes come from this file).
 - `install.sh`, a one-line installer for Apple Silicon Macs: it downloads the latest release with `curl` (so the app
   is not quarantined and macOS opens it without the "unidentified developer" prompt), verifies the SHA-256
-  checksum, refuses to run while the app is open and replaces only an older Doppel for Claude.
+  checksum, refuses to run while the app is open (or while another installer works in the same folder) and replaces
+  only an older Doppel for Claude. It installs in `~/Applications` when `/Applications` is not writable, and the app
+  and the `doppel` command now use the same rule for new instances (`--apps-dir` / `DOPPEL_APPS_DIR` still win), so
+  a standard account can create instances right after installing.
 - Documentation: README, contributing guide, security policy, architecture and porting notes, signing notes, issue
   and pull request templates.
 

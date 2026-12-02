@@ -65,8 +65,10 @@ curl -fsSL https://raw.githubusercontent.com/caianmeirelescm/claude-doppel/main/
 
 The script downloads the latest release from GitHub, checks its SHA-256 checksum, and installs
 **Doppel for Claude** in `/Applications` (or `~/Applications` if you cannot write to `/Applications`). It needs no
-administrator rights, refuses to run while Doppel is open, and only ever replaces an older Doppel for Claude. Set
-`DOPPEL_VERSION=v0.1.0` to install a specific version or `DOPPEL_INSTALL_DIR=<folder>` to choose the folder.
+administrator rights, refuses to run while Doppel is open or while another installer is working in the same folder,
+and only ever replaces an older Doppel for Claude. "Latest" means the latest stable release: a prerelease
+(for example `v0.2.0-rc.1`) is never picked. Set `DOPPEL_VERSION=v0.1.0` to install a specific version (a prerelease
+too) or `DOPPEL_INSTALL_DIR=<folder>` to choose the folder.
 
 Why this does not trigger the macOS "unidentified developer" warning: macOS marks files that a *browser*
 downloads with a quarantine attribute (`com.apple.quarantine`), and Gatekeeper blocks a quarantined app that is not
@@ -266,7 +268,8 @@ Icon options of `create` and `edit` (they cannot be mixed): `--preset <ID>` (`wh
 `--no-update-check` (`create`) or `--update-check on|off` (`edit`), `--claude-config-dir <DIR>` (and
 `--no-claude-config-dir` on `edit`), and `--launch` on `create`.
 
-Global options, accepted by every command: `--apps-dir <DIR>` (where instance apps go; default `/Applications`),
+Global options, accepted by every command: `--apps-dir <DIR>` (where instance apps go; default `/Applications`, or `~/Applications` when you cannot write
+to `/Applications`, the same rule as the installer, so the app and the CLI agree),
 `--data-root <DIR>`, `--launcher <FILE>`, `--no-register` and `--no-amfi-smoke`. They exist for tests and power
 users. `doppel <command> --help` documents each command.
 
@@ -293,7 +296,7 @@ Exit codes: `0` success, `1` failure (including `doctor` finding failed checks, 
 ## How it works
 
 - **A copy per account.** An instance is a copy of the installed `Claude.app` with its own bundle identifier
-  (`com.anthropic.claudefordesktop.doppel.<slug>`), display name and icon, placed in `/Applications`.
+  (`com.anthropic.claudefordesktop.doppel.<slug>`), display name and icon, placed in `/Applications` (or `~/Applications` if you cannot write to `/Applications`).
 - **`--user-data-dir`.** Electron keeps all its data in one folder. The instance starts Claude with
   `--user-data-dir=~/Library/Application Support/Claude-<slug>`, so each account has its own login, chats and
   settings. The folder name and bundle id never change after creation, even if you rename the instance.

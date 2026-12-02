@@ -24,7 +24,9 @@ pub fn shorten(text: &str, max: usize) -> String {
 
 /// Whether notifications are switched off for tests: always in this crate's own unit tests, and in any process
 /// that has `DOPPEL_TEST_NO_UI` set to something other than "" or "0" (the same convention as the launcher's dialog
-/// guard; `.cargo/config.toml` sets it for everything `cargo test` runs).
+/// guard; the integration tests set it on the processes they start, and CI sets it for the whole job). Tests of a
+/// crate that uses this one as a dependency use `Context::quiet` instead. Nothing sets it for `cargo run`, so a
+/// development run shows real notifications.
 fn suppressed() -> bool {
     cfg!(test) || ui_disabled(std::env::var_os("DOPPEL_TEST_NO_UI").as_deref())
 }

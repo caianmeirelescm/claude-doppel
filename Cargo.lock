@@ -1077,6 +1077,7 @@ dependencies = [
  "doppel-core",
  "doppel-icons",
  "doppel-platform",
+ "libc",
  "plist",
  "serde",
  "serde_json",
