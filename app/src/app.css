@@ -1,97 +1,8 @@
-/* Design tokens. Light by default, dark through prefers-color-scheme. Accent: warm terracotta (the Doppel icon). */
-:root {
-  --font:
-    -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI",
-    sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, monospace;
-
-  --bg: #f4f2ee;
-  --surface: #ffffff;
-  --surface-2: #faf8f5;
-  --surface-hover: #f1eee9;
-  --border: rgba(40, 30, 20, 0.12);
-  --border-strong: rgba(40, 30, 20, 0.22);
-  --text: #1f1d1a;
-  --text-2: #6a655d;
-  --text-3: #8c867c;
-
-  --accent: #c9572f;
-  --accent-hover: #b54b27;
-  --accent-active: #a0411f;
-  --accent-contrast: #ffffff;
-  --accent-soft: #fbe8df;
-  --accent-text: #a8431f;
-
-  --danger: #c0392b;
-  --danger-soft: #fbe6e3;
-  --danger-text: #a52f22;
-  --ok: #2e7d4f;
-  --ok-soft: #e1f2e8;
-  --ok-text: #226a40;
-  --warn: #b0700c;
-  --warn-soft: #fbefd5;
-  --warn-text: #8a5707;
-  --info-soft: #e8eefb;
-  --info-text: #2a4fa0;
-
-  --radius: 10px;
-  --radius-sm: 7px;
-  --shadow-1:
-    0 1px 2px rgba(40, 25, 10, 0.06), 0 1px 1px rgba(40, 25, 10, 0.04);
-  --shadow-2:
-    0 6px 24px rgba(40, 25, 10, 0.12), 0 2px 6px rgba(40, 25, 10, 0.08);
-  --shadow-modal:
-    0 24px 60px rgba(30, 15, 5, 0.28), 0 4px 14px rgba(30, 15, 5, 0.14);
-  --overlay: rgba(30, 22, 15, 0.38);
-
-  font-family: var(--font);
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--text);
-  background: var(--bg);
-  color-scheme: light dark;
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1b1a18;
-    --surface: #262421;
-    --surface-2: #2d2b28;
-    --surface-hover: #34312d;
-    --border: rgba(255, 245, 235, 0.12);
-    --border-strong: rgba(255, 245, 235, 0.24);
-    --text: #f3f0ea;
-    --text-2: #b0aaa0;
-    --text-3: #8a847a;
-
-    --accent: #dc6a42;
-    --accent-hover: #e67d57;
-    --accent-active: #ee8c68;
-    --accent-contrast: #1b0f09;
-    --accent-soft: #432719;
-    --accent-text: #f0a384;
-
-    --danger: #e5675a;
-    --danger-soft: #4a2420;
-    --danger-text: #f3a097;
-    --ok: #55b47c;
-    --ok-soft: #1f3a2b;
-    --ok-text: #86d1a5;
-    --warn: #e0a037;
-    --warn-soft: #43331a;
-    --warn-text: #efc374;
-    --info-soft: #1f2a46;
-    --info-text: #9db6ee;
-
-    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --shadow-2: 0 8px 28px rgba(0, 0, 0, 0.5);
-    --shadow-modal:
-      0 24px 60px rgba(0, 0, 0, 0.6), 0 4px 14px rgba(0, 0, 0, 0.4);
-    --overlay: rgba(0, 0, 0, 0.55);
-  }
-}
+/*
+ * Structure and behaviour shared by every component: reset, typography, layout, sizes, states.
+ * Colours, radii, shadows and materials come from the theme file (styles/theme-macos.css today, a Windows
+ * theme later), through the semantic tokens and the classes it defines.
+ */
 
 *,
 *::before,
@@ -107,7 +18,6 @@ body,
 
 body {
   margin: 0;
-  background: var(--bg);
   color: var(--text);
   overflow: hidden;
 }
@@ -147,9 +57,8 @@ textarea {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 
 .sr-only {
@@ -176,7 +85,237 @@ textarea {
   word-break: break-all;
 }
 
-/* ---- buttons ---------------------------------------------------------------------------------- */
+/* ---- window shell ---------------------------------------------------------------------------------------- */
+
+.window {
+  height: 100%;
+  display: grid;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+}
+
+.sidebar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 10px 12px;
+}
+/* The strip that holds the traffic lights (the window has an overlay title bar). */
+.sidebar-top {
+  flex: none;
+  height: var(--toolbar-h);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 2px 8px 14px;
+  font-weight: 650;
+  min-width: 0;
+}
+.brand img {
+  flex: none;
+  border-radius: 22%;
+}
+.brand span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.side-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.side-item .glyph {
+  flex: none;
+  display: inline-flex;
+}
+.side-item .label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The content column scrolls as one piece; the toolbar sticks to its top. */
+.content {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--toolbar-h);
+  padding: 6px 18px 6px 20px;
+}
+.toolbar::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 -10px;
+  z-index: -1;
+  pointer-events: none;
+}
+.title-block {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.title-block h1 {
+  font-size: 15px;
+  line-height: 1.2;
+}
+.title-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.subtitle {
+  font-size: 11.5px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.count {
+  flex: none;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tool:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.tool-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.split {
+  position: relative;
+  display: inline-flex;
+}
+.split .main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  padding-right: 12px;
+}
+.split .more {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  padding: 0 9px 0 8px;
+}
+
+.view {
+  padding-top: 6px;
+  padding-bottom: 28px;
+}
+
+/* ---- screens without the sidebar (loading, welcome, failure) ---------------------------------------- */
+
+.screen {
+  position: relative;
+  height: 100%;
+  background: var(--content-bg);
+}
+.drag-strip {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--toolbar-h);
+  z-index: 5;
+}
+
+/* In a browser there is no real title bar: draw the three window controls so screenshots read as a window. */
+:root.in-browser .sidebar::before,
+:root.in-browser .screen::before {
+  content: "";
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  z-index: 6;
+  background: #ff5f57;
+  box-shadow:
+    20px 0 0 #febc2e,
+    40px 0 0 #28c840,
+    inset 0 0 0 0.5px rgba(0, 0, 0, 0.18),
+    20px 0 0 0.5px rgba(0, 0, 0, 0.12);
+}
+
+@media (max-width: 860px) {
+  :root {
+    --sidebar-w: 204px;
+  }
+  .tool .tool-text {
+    display: none;
+  }
+  .tool.collapsible {
+    padding: 0 10px;
+  }
+  .subtitle {
+    display: none;
+  }
+}
+
+/* ---- buttons (colours: theme) ------------------------------------------------------------------------- */
 
 .btn {
   display: inline-flex;
@@ -185,59 +324,17 @@ textarea {
   gap: 6px;
   min-height: 28px;
   padding: 4px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow-1);
   cursor: pointer;
   white-space: nowrap;
-  transition:
-    background 0.12s,
-    border-color 0.12s;
-}
-.btn:hover:not(:disabled) {
-  background: var(--surface-hover);
-}
-.btn:active:not(:disabled) {
-  background: var(--surface-2);
+  transition: background 0.12s;
 }
 .btn:disabled,
 .btn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
-.btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-contrast);
-  font-weight: 600;
-}
-.btn-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-.btn-primary:active:not(:disabled) {
-  background: var(--accent-active);
-}
 .btn-quiet {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-  color: var(--text-2);
   padding: 4px 8px;
-}
-.btn-quiet:hover:not(:disabled) {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-.btn-danger {
-  background: var(--danger);
-  border-color: var(--danger);
-  color: #fff;
-  font-weight: 600;
-}
-.btn-danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 88%, black);
 }
 .btn-lg {
   min-height: 34px;
@@ -249,7 +346,7 @@ textarea {
   min-width: 28px;
 }
 
-/* ---- forms ------------------------------------------------------------------------------------ */
+/* ---- forms ---------------------------------------------------------------------------------------------- */
 
 .field {
   display: flex;
@@ -274,31 +371,16 @@ textarea {
   width: 100%;
   min-height: 30px;
   padding: 4px 9px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
   color: var(--text);
 }
 .input::placeholder {
   color: var(--text-3);
-}
-.input[aria-invalid="true"] {
-  border-color: var(--danger);
-}
-.input:focus-visible,
-.select:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 0;
-  border-color: var(--accent);
 }
 
 input[type="color"] {
   width: 38px;
   height: 28px;
   padding: 2px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
   cursor: pointer;
 }
 
@@ -308,21 +390,13 @@ input[type="checkbox"] {
   accent-color: var(--accent);
 }
 
-/* ---- surfaces --------------------------------------------------------------------------------- */
-
-.panel {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-1);
-}
+/* ---- surfaces ------------------------------------------------------------------------------------------- */
 
 .alert {
   display: flex;
   gap: 10px;
   align-items: flex-start;
   padding: 10px 12px;
-  border-radius: var(--radius-sm);
   border: 1px solid transparent;
 }
 .alert svg {
@@ -365,11 +439,12 @@ input[type="checkbox"] {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }
 
-/* ---- dialogs (used inside Modal.svelte by every dialog) -------------------------------------- */
+/* ---- dialogs (used inside Modal.svelte by every dialog) ------------------------------------------------- */
 
 .modal-form {
   display: flex;
@@ -391,5 +466,5 @@ input[type="checkbox"] {
   align-items: center;
   gap: 8px;
   padding: 12px 20px 16px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--separator);
 }

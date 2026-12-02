@@ -5,6 +5,7 @@
   import Banner from "./components/Banner.svelte";
   import DeleteDialog from "./components/DeleteDialog.svelte";
   import ImportDialog from "./components/ImportDialog.svelte";
+  import Icon from "./components/Icon.svelte";
   import InstanceForm from "./components/InstanceForm.svelte";
   import InstanceGrid from "./components/InstanceGrid.svelte";
   import LoginDialog from "./components/LoginDialog.svelte";
@@ -22,10 +23,10 @@
     return () => store.dispose();
   });
 
-  const tabs: { id: View; label: string }[] = [
-    { id: "instances", label: strings.nav.instances },
-    { id: "settings", label: strings.nav.settings },
-    { id: "about", label: strings.nav.about },
+  const tabs: { id: View; label: string; icon: "grid" | "gear" | "info" }[] = [
+    { id: "instances", label: strings.nav.instances, icon: "grid" },
+    { id: "settings", label: strings.nav.settings, icon: "gear" },
+    { id: "about", label: strings.nav.about, icon: "info" },
   ];
 
   function closeDialog() {
@@ -34,12 +35,14 @@
 </script>
 
 {#if store.loading && !store.status}
-  <div class="center muted" role="status">
+  <div class="screen center muted" role="status">
+    <div class="drag-strip" data-tauri-drag-region></div>
     <span class="spinner" aria-hidden="true"></span>&nbsp;{strings.common
       .loading}
   </div>
 {:else if !store.status}
-  <div class="center">
+  <div class="screen center">
+    <div class="drag-strip" data-tauri-drag-region></div>
     <div class="panel failure">
       <p class="alert alert-error" role="alert">
         {store.loadError ?? strings.common.unexpected}
@@ -56,45 +59,69 @@
 {:else if store.showWelcome}
   <Welcome />
 {:else}
-  <div class="shell">
-    <header class="topbar">
+  <div class="window">
+    <aside class="sidebar">
+      <div class="sidebar-top" data-tauri-drag-region></div>
       <div class="brand">
-        <img src="/doppel.png" alt="" width="26" height="26" />
+        <img src="/doppel.png" alt="" width="24" height="24" />
         <span>{PRODUCT}</span>
       </div>
-      <nav aria-label={strings.nav.main} class="tabs">
+      <nav aria-label={strings.nav.main} class="side-nav">
         {#each tabs as tab (tab.id)}
           <button
             type="button"
-            class="tab"
+            class="side-item"
             aria-current={store.view === tab.id ? "page" : undefined}
             onclick={() => (store.view = tab.id)}
           >
-            {tab.label}
+            <span class="glyph"><Icon name={tab.icon} size={17} /></span>
+            <span class="label">{tab.label}</span>
+            {#if tab.id === "instances"}
+              <span class="side-count" aria-hidden="true">
+                {store.count}
+              </span>
+            {/if}
           </button>
         {/each}
       </nav>
-    </header>
+    </aside>
 
-    {#if store.claudeMissing}
-      <Banner />
-    {/if}
-
-    <main class="view">
-      {#if store.view === "instances"}
-        <Toolbar />
-        {#if store.loadError}
-          <p class="alert alert-error loaderr" role="alert">
-            {store.loadError}
-          </p>
+    <div class="content">
+      <div class="scroll">
+        {#if store.view === "instances"}
+          <Toolbar />
+        {:else}
+          <header class="toolbar">
+            <div class="title-block" data-tauri-drag-region>
+              <h1 data-tauri-drag-region>
+                {store.view === "settings"
+                  ? strings.nav.settings
+                  : strings.nav.about}
+              </h1>
+            </div>
+          </header>
         {/if}
-        <InstanceGrid />
-      {:else if store.view === "settings"}
-        <SettingsPage />
-      {:else}
-        <AboutPage />
-      {/if}
-    </main>
+
+        {#if store.claudeMissing}
+          <Banner />
+        {/if}
+
+        <main class="view">
+          {#if store.view === "instances"}
+            {#if store.loadError}
+              <p class="alert alert-error loaderr" role="alert">
+                {store.loadError}
+              </p>
+            {/if}
+            <InstanceGrid />
+          {:else if store.view === "settings"}
+            <SettingsPage />
+          {:else}
+            <AboutPage />
+          {/if}
+        </main>
+      </div>
+    </div>
   </div>
 
   {#if store.dialog}
@@ -126,7 +153,6 @@
 
 <style>
   .center {
-    height: 100%;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -138,56 +164,6 @@
     gap: 12px;
     align-items: center;
     max-width: 420px;
-  }
-  .shell {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-  }
-  .topbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 10px 20px;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
-  }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-weight: 650;
-  }
-  .brand img {
-    border-radius: 22%;
-  }
-  .tabs {
-    display: inline-flex;
-    padding: 2px;
-    border-radius: 9px;
-    background: var(--surface-hover);
-    gap: 2px;
-  }
-  .tab {
-    padding: 3px 14px;
-    border: 0;
-    border-radius: 7px;
-    background: transparent;
-    color: var(--text-2);
-    cursor: pointer;
-  }
-  .tab[aria-current="page"] {
-    background: var(--surface);
-    color: var(--text);
-    font-weight: 600;
-    box-shadow: var(--shadow-1);
-  }
-  .view {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    padding-top: 12px;
   }
   .loaderr {
     margin: 0 20px 12px;

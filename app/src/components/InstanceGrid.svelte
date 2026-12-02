@@ -109,6 +109,21 @@
       {#each store.instances as instance (instance.id)}
         <li><InstanceCard {instance} /></li>
       {/each}
+      {#if store.canCreate}
+        <!-- A pointer shortcut for the toolbar's "New instance": hidden from assistive tech so the action is not announced twice. -->
+        <li class="new-row" aria-hidden="true">
+          <button
+            type="button"
+            class="tile-new"
+            tabindex="-1"
+            onclick={() => (store.dialog = { type: "form", mode: "create" })}
+          >
+            <span class="tile-plus"><Icon name="plus" size={16} /></span>
+            <span class="tile-title">{strings.header.newInstance}</span>
+            <span class="tile-hint">{t.tileHint}</span>
+          </button>
+        </li>
+      {/if}
     </ul>
   {/if}
 </section>
@@ -118,15 +133,50 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
-    padding: 4px 20px 24px;
+    padding: 4px 20px 0;
   }
   .grid {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
     gap: 14px;
+  }
+  .grid > li {
+    min-width: 0;
+    display: flex;
+  }
+  .grid > li > :global(.card) {
+    flex: 1;
+  }
+  .new-row {
+    grid-column: 1 / -1;
+  }
+  .tile-new {
+    width: 100%;
+    min-height: 64px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 12px;
+    background: transparent;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .tile-plus {
+    display: inline-grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+  }
+  .tile-hint {
+    font-weight: 400;
+    font-size: 12px;
+    color: var(--text-3);
   }
   .grow {
     flex: 1;

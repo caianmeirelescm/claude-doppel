@@ -57,15 +57,16 @@
     width: 38px;
     height: 22px;
     border-radius: 11px;
-    border: 1px solid var(--border-strong);
-    background: var(--border-strong);
+    border: 0;
+    background: var(--toggle-off);
+    box-shadow: inset 0 0 0 0.5px var(--border);
     cursor: pointer;
     padding: 0;
     transition: background 0.15s;
   }
   .switch[aria-checked="true"] {
     background: var(--accent);
-    border-color: var(--accent);
+    box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2);
   }
   .switch:disabled {
     opacity: 0.5;
@@ -73,8 +74,8 @@
   }
   .knob {
     position: absolute;
-    top: 1px;
-    left: 1px;
+    top: 2px;
+    left: 2px;
     width: 18px;
     height: 18px;
     border-radius: 50%;

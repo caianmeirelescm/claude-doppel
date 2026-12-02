@@ -76,7 +76,7 @@
 <svelte:window {onkeydown} />
 
 <div
-  class="backdrop"
+  class="backdrop scrim"
   role="presentation"
   onmousedown={(event) => {
     if (event.target === event.currentTarget && dismissible) onclose();
@@ -84,7 +84,7 @@
 >
   <div
     bind:this={dialog}
-    class="dialog"
+    class="dialog sheet"
     role="dialog"
     aria-modal="true"
     aria-labelledby="{uid}-title"
@@ -110,15 +110,15 @@
 </div>
 
 <style>
+  /* A sheet is centered, has a reasonable size and never covers the whole window. */
   .backdrop {
     position: fixed;
     inset: 0;
     z-index: 100;
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: center;
-    padding: 6vh 16px 16px;
-    background: var(--overlay);
+    padding: 28px 24px;
     animation: fade 0.15s ease-out;
   }
   .dialog {
@@ -126,19 +126,16 @@
     flex-direction: column;
     width: 100%;
     max-height: 100%;
-    background: var(--surface);
-    border: 1px solid var(--border-strong);
-    border-radius: 14px;
-    box-shadow: var(--shadow-modal);
-    animation: drop 0.2s ease-out;
+    animation: pop 0.2s ease-out;
     outline: none;
+    overflow: hidden;
   }
   .dialog-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 16px 16px 4px 20px;
+    padding: 16px 14px 4px 20px;
   }
   .dialog-content {
     display: flex;
@@ -151,10 +148,10 @@
       opacity: 0;
     }
   }
-  @keyframes drop {
+  @keyframes pop {
     from {
       opacity: 0;
-      transform: translateY(-10px) scale(0.985);
+      transform: scale(0.97);
     }
   }
 </style>

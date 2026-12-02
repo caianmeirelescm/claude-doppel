@@ -14,15 +14,19 @@
       {
         "label": "main",
         "title": "Doppel for Claude",
-        "width": 960,
-        "height": 680,
+        "width": 1040,
+        "height": 720,
         "minWidth": 720,
-        "minHeight": 520
+        "minHeight": 520,
+        "transparent": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
       }
     ],
     "security": {
       "csp": null
-    }
+    },
+    "macOSPrivateApi": true
   },
   "bundle": {
     "active": true,

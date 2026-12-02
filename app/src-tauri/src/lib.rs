@@ -9,6 +9,7 @@
 //! * [`events`]: `build-progress`, `build-finished`, `build-failed`, `base-app-changed`;
 //! * [`state`]: the build lock, the context factory and the icon cache;
 //! * [`watcher`]: notices Claude Desktop being installed or removed;
+//! * [`window`]: the window material (macOS vibrancy behind the sidebar) and the command that reports it;
 //! * [`cli_install`]: the "install the `doppel` command in the terminal" symlink.
 
 pub mod cli_install;
@@ -19,6 +20,7 @@ pub mod service;
 pub mod state;
 pub mod types;
 pub mod watcher;
+pub mod window;
 
 #[cfg(test)]
 mod testing;
@@ -49,6 +51,8 @@ pub fn run() {
             // still has its "check again" button.
             let handle = watcher::start(&state, TauriSink(app.handle().clone())).ok();
             app.manage(Watch(handle));
+            // The page paints its sidebar transparent only when this succeeds (see `window::window_vibrancy`).
+            app.manage(window::apply(app));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -77,6 +81,7 @@ pub fn run() {
             commands::cli_install_status,
             commands::install_cli,
             commands::uninstall_cli,
+            window::window_vibrancy,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Doppel for Claude");

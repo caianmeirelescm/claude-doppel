@@ -1064,6 +1064,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tempfile",
+ "window-vibrancy",
 ]
 
 [[package]]

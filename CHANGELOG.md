@@ -9,6 +9,9 @@ First public version (0.1.0), macOS only.
 
 ### Added
 
+- Interface redesigned in the Liquid Glass style of macOS 27: edge-to-edge sidebar over the real window material,
+  toolbar with one prominent action, card grid, centered glass sheets, light and dark, with Reduce Transparency,
+  Increase Contrast and Reduce Motion support (see [docs/DESIGN.md](docs/DESIGN.md)).
 - Desktop app (Tauri 2, Rust, Svelte) to create, edit, rebuild and delete Claude Desktop instances: grid of
   instances with status, create and edit sheet with a live icon preview, progress while building, delete with or
   without the data folder, import of a hand-made copy, welcome screen when Claude Desktop is missing, settings,

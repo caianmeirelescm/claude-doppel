@@ -9,6 +9,13 @@
   let menuOpen = $state(false);
   let menuRoot: HTMLDivElement;
 
+  const subtitle = $derived(
+    store.status?.base
+      ? store.outdated.length > 0
+        ? t.claudeBehind(store.status.base.version, store.outdated.length)
+        : t.claudeInstalled(store.status.base.version)
+      : "",
+  );
   const newDisabled = $derived(!store.canCreate);
   const newTip = $derived(
     !store.status?.base
@@ -35,9 +42,14 @@
 
 <svelte:window onmousedown={closeOnOutside} />
 
-<div class="toolbar">
-  <div class="heading">
-    <h1>{strings.nav.instances}</h1>
+<header class="toolbar">
+  <div class="title-block" data-tauri-drag-region>
+    <div class="title-text" data-tauri-drag-region>
+      <h1 data-tauri-drag-region>{strings.nav.instances}</h1>
+      {#if subtitle}<p class="subtitle" data-tauri-drag-region>
+          {subtitle}
+        </p>{/if}
+    </div>
     <span class="count" class:full={store.limitReached} title={newTip}>
       {t.counter(store.count, store.max)}
     </span>
@@ -46,13 +58,17 @@
     {#if store.outdated.length > 0}
       <button
         type="button"
-        class="btn"
+        class="tool collapsible"
+        aria-label={t.updateAllCount(store.outdated.length)}
+        title={t.updateAllCount(store.outdated.length)}
         disabled={!store.canBuild}
         onclick={() => store.rebuildAll()}
       >
-        <Icon name="refresh" size={14} />{t.updateAllCount(
-          store.outdated.length,
-        )}
+        <Icon name="refresh" size={14} /><span class="tool-text">
+          {t.updateAll}
+        </span><span class="tool-badge" aria-hidden="true">
+          {store.outdated.length}
+        </span>
       </button>
     {/if}
     <div
@@ -63,7 +79,7 @@
     >
       <button
         type="button"
-        class="btn btn-primary main"
+        class="tool tool-prominent main"
         disabled={newDisabled}
         aria-describedby={newTip ? "new-tip" : undefined}
         title={newTip}
@@ -73,7 +89,7 @@
       </button>
       <button
         type="button"
-        class="btn btn-primary more"
+        class="tool tool-prominent more"
         aria-label={t.newMenu}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
@@ -83,11 +99,11 @@
         <Icon name="chevron-down" size={14} />
       </button>
       {#if menuOpen}
-        <div class="menu panel" role="menu">
+        <div class="menu popover" role="menu">
           <button
             type="button"
             role="menuitem"
-            class="item"
+            class="menu-item"
             onclick={() => {
               menuOpen = false;
               void store.startImport();
@@ -100,79 +116,25 @@
     </div>
   </div>
   {#if newTip}<span id="new-tip" class="sr-only">{newTip}</span>{/if}
-</div>
+</header>
 
 <style>
-  .toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    padding: 16px 20px 12px;
-  }
-  .heading {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-  }
-  .count {
-    padding: 0 8px;
-    border-radius: 999px;
-    background: var(--surface-hover);
-    color: var(--text-2);
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-  }
-  .count.full {
-    background: var(--warn-soft);
-    color: var(--warn-text);
-  }
-  .tools {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .split {
-    position: relative;
-    display: inline-flex;
-  }
-  .split .main {
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
-  }
-  .split .more {
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
-    border-left-color: color-mix(
-      in srgb,
-      var(--accent-contrast) 30%,
-      transparent
-    );
-    padding: 4px 6px;
-  }
   .menu {
     position: absolute;
     right: 0;
     top: calc(100% + 6px);
     z-index: 20;
     min-width: 220px;
-    padding: 4px;
-    box-shadow: var(--shadow-2);
+    padding: 6px;
   }
-  .item {
+  .menu-item {
     display: block;
     width: 100%;
     text-align: left;
-    padding: 6px 10px;
+    padding: 5px 10px;
     border: 0;
     border-radius: 6px;
     background: transparent;
     cursor: pointer;
-  }
-  .item:hover,
-  .item:focus-visible {
-    background: var(--accent-soft);
-    color: var(--accent-text);
   }
 </style>

@@ -273,7 +273,8 @@ Exit codes: `0` success, `1` failure (including `doctor` finding failed checks, 
 - **Configuration lives outside the bundle.** Names, icons and the update-check toggle are in
   `~/Library/Application Support/Doppel/instances.json`, so changing a toggle never invalidates a signature.
 
-More detail, with diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+More detail, with diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The interface rules and tokens are in
+[docs/DESIGN.md](docs/DESIGN.md).
 
 ## Known limitations
 

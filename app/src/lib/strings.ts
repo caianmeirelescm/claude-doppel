@@ -69,6 +69,9 @@ export const strings = {
       `You have reached the limit of ${max} instances (${n}/${max}). Delete one or raise the limit in Settings.`,
     counter: (n: number, max: number) => `${n}/${max}`,
     missingTooltip: "Install Claude Desktop first.",
+    claudeInstalled: (version: string) => `Claude ${version} installed`,
+    claudeBehind: (version: string, n: number) =>
+      `Claude ${version} installed · ${n === 1 ? "1 instance is" : `${n} instances are`} behind`,
   },
 
   grid: {
@@ -85,6 +88,7 @@ export const strings = {
     summaryFailed: (ok: number, failed: number) =>
       `${ok} updated, ${failed} failed.`,
     loadFailed: "Could not load your instances.",
+    tileHint: "or import an existing copy of Claude",
   },
 
   card: {
