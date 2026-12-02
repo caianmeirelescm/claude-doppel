@@ -12,14 +12,31 @@ BIN="$WORK/bin"
 mkdir -p "$BIN"
 cat >"$BIN/gh" <<'STUB'
 #!/usr/bin/env bash
-# Fake gh. State lives in $GH_STUB_DIR: published, drafts and stable (one tag per line), assets, log.
+# Fake gh. State lives in $GH_STUB_DIR: published, drafts and stable (one tag per line), assets, log, latest (the
+# tag GitHub would call "latest"), remote_tags ("<tag> <commit|tag> <sha>") and tag_objects ("<tag object sha>
+# <commit sha>") for the tags that exist in the remote repository.
 D="${GH_STUB_DIR:?}"
-touch "$D/published" "$D/drafts" "$D/stable" "$D/assets" "$D/log"
+touch "$D/published" "$D/drafts" "$D/stable" "$D/assets" "$D/log" "$D/latest" "$D/remote_tags" "$D/tag_objects"
 printf '%s\n' "$*" >>"$D/log"
 has() { grep -Fxq "$2" "$1"; }
 case "$1 ${2:-}" in
   "api repos/"*)
     [ -z "${GH_STUB_API_FAIL:-}" ] || { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
+    case "$2" in
+      */git/ref/tags/*)
+        [ -z "${GH_STUB_TAGREF_FAIL:-}" ] || { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
+        row="$(awk -v t="${2##*/git/ref/tags/}" '$1 == t { print $2, $3 }' "$D/remote_tags" | head -n 1)"
+        [ -n "$row" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+        echo "$row"
+        exit 0
+        ;;
+      */git/tags/*)
+        row="$(awk -v t="${2##*/git/tags/}" '$1 == t { print "commit", $2 }' "$D/tag_objects" | head -n 1)"
+        [ -n "$row" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+        echo "$row"
+        exit 0
+        ;;
+    esac
     tag="${2##*/}"
     if has "$D/published" "$tag"; then echo false; exit 0; fi
     echo "gh: Not Found (HTTP 404)" >&2
@@ -27,7 +44,17 @@ case "$1 ${2:-}" in
     ;;
   "release list")
     case "$*" in
-      *--exclude-drafts*) cat "$D/stable" ;;
+      *--exclude-drafts*)
+        # GH_STUB_STALE_READS=<n>: the first n reads of the stable list answer with $D/stable_stale (a parallel
+        # publish that has not seen a release published a moment ago).
+        n="$(cat "$D/stale_reads" 2>/dev/null || echo 0)"
+        if [ "${GH_STUB_STALE_READS:-0}" -gt "$n" ]; then
+          echo $((n + 1)) >"$D/stale_reads"
+          cat "$D/stable_stale"
+        else
+          cat "$D/stable"
+        fi
+        ;;
       *)
         tag="$(printf '%s\n' "$*" | sed -n 's/.*select(\.tagName == "\([^"]*\)").*/\1/p')"
         if has "$D/drafts" "$tag"; then echo true; elif has "$D/published" "$tag"; then echo false; fi
@@ -44,10 +71,16 @@ case "$1 ${2:-}" in
         grep -Fxv "$3" "$D/drafts" >"$D/drafts.new" || true
         mv "$D/drafts.new" "$D/drafts"
         echo "$3" >>"$D/published"
+        case "$*" in *--prerelease=false*) echo "$3" >>"$D/stable" ;; esac
+        # Publishing creates the tag when it is missing, at the release target.
+        grep -q "^$3 " "$D/remote_tags" || echo "$3 commit 0123456789abcdef0123456789abcdef01234567" >>"$D/remote_tags"
         ;;
     esac
+    # --latest (not --latest=false) makes this release the latest one.
+    case " $* " in *" --latest "*) echo "$3" >"$D/latest" ;; esac
     ;;
   "release upload")
+    [ -z "${GH_STUB_PUSH_TAG_ON_UPLOAD:-}" ] || echo "$3 commit ${GH_STUB_PUSH_TAG_ON_UPLOAD}" >>"$D/remote_tags"
     shift 3
     for a in "$@"; do case "$a" in --*) ;; *) basename "$a" >>"$D/assets" ;; esac; done
     ;;
@@ -81,12 +114,27 @@ check() { # check <description> <command...>
 new_state() {
   STATE_DIR="$(mktemp -d "$WORK/state.XXXXXX")"
   : >"$STATE_DIR/log"
-  printf '%s' "${1:-}" | tr ' ' '\n' | sed '/^$/d' >"$STATE_DIR/published"
-  printf '%s' "${2:-}" | tr ' ' '\n' | sed '/^$/d' >"$STATE_DIR/drafts"
-  printf '%s' "${3:-}" | tr ' ' '\n' | sed '/^$/d' >"$STATE_DIR/stable"
+  printf '%s\n' "${1:-}" | tr ' ' '\n' | sed '/^$/d' >"$STATE_DIR/published"
+  printf '%s\n' "${2:-}" | tr ' ' '\n' | sed '/^$/d' >"$STATE_DIR/drafts"
+  printf '%s\n' "${3:-}" | tr ' ' '\n' | sed '/^$/d' >"$STATE_DIR/stable"
   : >"$STATE_DIR/assets"
+  : >"$STATE_DIR/latest"
+  : >"$STATE_DIR/remote_tags"
+  : >"$STATE_DIR/tag_objects"
   export GH_STUB_DIR="$STATE_DIR"
 }
+# set_remote_tag <tag> <lightweight|annotated> <commit>: the tag already exists in the remote repository.
+set_remote_tag() {
+  if [ "$2" = "annotated" ]; then
+    echo "$1 tag aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" >>"$STATE_DIR/remote_tags"
+    echo "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa $3" >>"$STATE_DIR/tag_objects"
+  else
+    echo "$1 commit $3" >>"$STATE_DIR/remote_tags"
+  fi
+}
+latest_is() { test "$(cat "$STATE_DIR/latest")" = "$1"; }
+# The tag the last "--latest" edit named (an exact --latest, not --latest=false).
+last_latest_edit() { grep -E '^release edit .* --latest$' "$STATE_DIR/log" | tail -n 1 | awk '{print $3}'; }
 mutations() { grep -cE '^release (create|edit|upload) ' "$STATE_DIR/log" || true; }
 logged() { grep -qE -- "$1" "$STATE_DIR/log"; }
 not_logged() { ! logged "$1"; }
@@ -171,6 +219,83 @@ if publish v0.1.0 GH_STUB_DROP_ASSET=1 >/dev/null 2>&1; then bad "missing asset:
 check "missing asset: not published" test ! -s "$STATE_DIR/published"
 check "missing asset: no publishing edit" not_logged '^release edit .*--draft=false'
 if publish "v0.1.0/../x" >/dev/null 2>&1; then bad "bad tag: must fail"; else ok "bad tag: fails"; fi
+
+# 8. "latest" is repository-wide but the publish lock is per tag: parallel publishes of different versions can
+#    both read an outdated stable list. Whichever job finishes last must leave "latest" on the highest version.
+new_state "v1.0.0" "" "v1.0.0"
+echo "v1.0.0" >"$STATE_DIR/latest"
+check "parallel publishes: v1.2.0 succeeds" publish v1.2.0
+check "parallel publishes: v1.2.0 is latest" latest_is v1.2.0
+# v1.1.0 started before v1.2.0 was published: both of its reads of the stable list are outdated.
+printf 'v1.0.0\n' >"$STATE_DIR/stable_stale"
+check "parallel publishes: v1.1.0 succeeds" publish v1.1.0 GH_STUB_STALE_READS=2
+check "parallel publishes: v1.1.0 is published" grep -Fxq v1.1.0 "$STATE_DIR/published"
+check "parallel publishes: the last --latest edit names v1.2.0" test "$(last_latest_edit)" = "v1.2.0"
+check "parallel publishes: latest is still v1.2.0" latest_is v1.2.0
+# The other order converges too: v1.2.0 finishing after v1.1.0 (which was marked latest first).
+new_state "v1.0.0" "" "v1.0.0"
+echo "v1.0.0" >"$STATE_DIR/latest"
+check "other order: v1.1.0 succeeds" publish v1.1.0
+printf 'v1.0.0\n' >"$STATE_DIR/stable_stale"
+check "other order: v1.2.0 succeeds with an outdated list" publish v1.2.0 GH_STUB_STALE_READS=2
+check "other order: latest is v1.2.0" latest_is v1.2.0
+# Only stable releases count: a published prerelease of a higher version must not take "latest".
+new_state "v1.0.0 v2.0.0-rc.1" "" "v1.0.0"
+echo "v1.0.0" >"$STATE_DIR/latest"
+check "stable with a newer prerelease around: succeeds" publish v1.0.1
+check "stable with a newer prerelease around: latest is v1.0.1" latest_is v1.0.1
+
+# 9. A prerelease never moves "latest".
+new_state "v1.0.0" "" "v1.0.0"
+echo "v1.0.0" >"$STATE_DIR/latest"
+check "prerelease: succeeds" publish v1.1.0-rc.1
+check "prerelease: published" grep -Fxq v1.1.0-rc.1 "$STATE_DIR/published"
+check "prerelease: no edit makes anything latest" not_logged '^release edit .* --latest$'
+check "prerelease: latest is untouched" latest_is v1.0.0
+
+# 10. The tag already exists in the remote repository. GitHub ignores --target then, so the release would point at
+#     another commit than the one that was built: stop before changing anything.
+OTHER=fedcba9876543210fedcba9876543210fedcba98
+for kind in lightweight annotated; do
+  new_state "" "" ""
+  set_remote_tag v0.1.0 "$kind" "$OTHER"
+  if publish v0.1.0 >/dev/null 2>"$WORK/err"; then bad "tag at another commit ($kind): must fail"; else ok "tag at another commit ($kind): fails"; fi
+  check "tag at another commit ($kind): nothing was created, edited or uploaded" test "$(mutations)" = "0"
+  check "tag at another commit ($kind): the error names both commits" grep -q "$OTHER.*0123456789abcdef0123456789abcdef01234567" "$WORK/err"
+  check "tag at another commit ($kind): not published" test ! -s "$STATE_DIR/published"
+done
+# A draft left by a failed run does not change that.
+new_state "" "v0.1.0" ""
+set_remote_tag v0.1.0 lightweight "$OTHER"
+if publish v0.1.0 >/dev/null 2>&1; then bad "draft, tag at another commit: must fail"; else ok "draft, tag at another commit: fails"; fi
+check "draft, tag at another commit: nothing was edited or uploaded" test "$(mutations)" = "0"
+# The tag appears (pushed by hand) while the files are uploading: stop before publishing.
+new_state "" "" ""
+if publish v0.1.0 GH_STUB_PUSH_TAG_ON_UPLOAD="$OTHER" >/dev/null 2>&1; then bad "tag pushed meanwhile: must fail"; else ok "tag pushed meanwhile: fails"; fi
+check "tag pushed meanwhile: not published" test ! -s "$STATE_DIR/published"
+check "tag pushed meanwhile: no publishing edit" not_logged '^release edit .*--draft=false'
+
+# The tag already exists at the very commit that was built (a tag pushed by hand): carry on.
+for kind in lightweight annotated; do
+  new_state "" "" ""
+  set_remote_tag v0.1.0 "$kind" 0123456789abcdef0123456789abcdef01234567
+  check "tag at the same commit ($kind): succeeds" publish v0.1.0
+  check "tag at the same commit ($kind): published" grep -Fxq v0.1.0 "$STATE_DIR/published"
+  check "tag at the same commit ($kind): latest" latest_is v0.1.0
+done
+# No tag yet: carry on (GitHub creates it at --target when the release is published).
+new_state "" "" ""
+check "no tag yet: succeeds" publish v0.1.0
+check "no tag yet: the draft targets the commit" logged '^release create v0.1.0 --draft --target 0123456789abcdef'
+
+# The tag lookup fails (not a 404): fail closed, change nothing.
+new_state "" "" ""
+if publish v0.1.0 GH_STUB_TAGREF_FAIL=1 >/dev/null 2>&1; then bad "tag lookup error: must fail"; else ok "tag lookup error: fails"; fi
+check "tag lookup error: nothing was changed" test "$(mutations)" = "0"
+# A SHA that is not a full commit id is refused.
+new_state "" "" ""
+if publish v0.1.0 SHA=main >/dev/null 2>&1; then bad "bad SHA: must fail"; else ok "bad SHA: fails"; fi
+check "bad SHA: nothing was changed" test "$(mutations)" = "0"
 
 echo
 echo "release-plan.sh"

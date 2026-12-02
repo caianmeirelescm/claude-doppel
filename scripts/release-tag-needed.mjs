@@ -6,8 +6,12 @@
 // It also decides how a release is marked on GitHub ("flags" mode): a version with a prerelease suffix is a
 // prerelease and never "latest", and a stable version is "latest" only when no published stable release is newer.
 //
+// "highest" mode prints the greatest stable tag of a list (nothing when there is none): the publish script uses it
+// after publishing to point "latest" at the right release, whatever order parallel publishes finished in.
+//
 // Usage: node scripts/release-tag-needed.mjs [repo root]
 //        printf '%s\n' <published stable tags...> | node scripts/release-tag-needed.mjs flags <version>
+//        printf '%s\n' <tags...> | node scripts/release-tag-needed.mjs highest
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -78,6 +82,21 @@ export function releaseFlags(version, publishedTags) {
   return { prerelease: false, latest: !newer };
 }
 
+/**
+ * The greatest stable (no prerelease suffix) semantic-version tag of `tags`, as it was written, or `null` when there
+ * is none. Tags that are not semantic versions, and prereleases, are ignored.
+ */
+export function highestStable(tags) {
+  let best = null;
+  for (const raw of tags) {
+    const tag = String(raw).trim();
+    const parsed = parseVersion(tag);
+    if (parsed === null || parsed.pre.length > 0) continue;
+    if (best === null || compareVersions(tag, best) > 0) best = tag;
+  }
+  return best;
+}
+
 /** The tag to create for `version`, or `null` when `existingTags` already has it. */
 export function tagNeeded(version, existingTags) {
   if (!/^\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]+)?$/.test(version)) {
@@ -99,8 +118,15 @@ function flags() {
   console.log(`latest=${result.latest}`);
 }
 
+function highest() {
+  const tags = readFileSync(0, "utf8").split("\n").filter((line) => line.trim() !== "");
+  const tag = highestStable(tags);
+  if (tag !== null) console.log(tag);
+}
+
 function main() {
   if (process.argv[2] === "flags") return flags();
+  if (process.argv[2] === "highest") return highest();
   const root = path.resolve(
     process.argv[2] ?? path.join(path.dirname(fileURLToPath(import.meta.url)), ".."),
   );

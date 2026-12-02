@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { changelogSection } from "./release-notes.mjs";
 import {
   compareVersions,
+  highestStable,
   isPrerelease,
   parseVersion,
   releaseFlags,
@@ -156,4 +157,22 @@ test("release-tag-needed.mjs flags: reads tags on stdin and prints the two flags
   assert.equal(run("v0.2.0-rc.1", ["v0.1.0"]), "prerelease=true\nlatest=false\n");
   assert.equal(run("0.1.1", ["v0.1.0", "v0.2.0"]), "prerelease=false\nlatest=false\n");
   assert.throws(() => execFileSync("node", [script, "flags", "bad"], { input: "", stdio: "pipe" }));
+});
+
+test("highestStable: the greatest stable tag, ignoring prereleases and junk", () => {
+  assert.equal(highestStable([]), null);
+  assert.equal(highestStable(["v0.3.0-rc.1", "nightly"]), null);
+  assert.equal(highestStable(["v1.0.0", "v1.2.0", "v1.1.0"]), "v1.2.0");
+  assert.equal(highestStable(["v0.9.0", "v0.10.0", "v0.2.0"]), "v0.10.0");
+  assert.equal(highestStable(["v1.0.0", "v2.0.0-rc.1", "junk", ""]), "v1.0.0");
+});
+
+test("release-tag-needed.mjs highest: reads tags on stdin and prints the greatest stable one", () => {
+  const script = path.join(here, "release-tag-needed.mjs");
+  const run = (tags) =>
+    execFileSync("node", [script, "highest"], { encoding: "utf8", input: tags.map((t) => `${t}\n`).join("") });
+  assert.equal(run(["v1.0.0", "v1.2.0", "v1.1.0"]), "v1.2.0\n");
+  assert.equal(run(["v1.0.0", "v1.0.0"]), "v1.0.0\n");
+  assert.equal(run(["v1.0.0-rc.1"]), "");
+  assert.equal(run([]), "");
 });
