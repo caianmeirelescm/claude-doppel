@@ -1129,6 +1129,7 @@ version = "0.1.0"
 dependencies = [
  "doppel-core",
  "doppel-icons",
+ "fs4",
  "libc",
  "p12",
  "plist",

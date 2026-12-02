@@ -40,6 +40,12 @@ First public version (0.1.0), macOS only.
 
 ### Fixed
 
+- A new instance never takes over a data folder that already exists on disk, in any letter case (a hand-made
+  copy's profile that is not registered), and the delete and adopt guards compare folders by identity, so the
+  official profile cannot be reached through another spelling or a symlink.
+- A build replaces an existing app at its target name only when it is the instance's own app (or, for an adoption,
+  the selected copy), never an unrelated Claude copy; two processes can no longer build the same instance at once
+  (the second one stops with a clear message), and staging folders are unique per build.
 - Rebuilding or editing an instance now builds in the folder where its app already lives (an app adopted in
   `~/Applications` no longer gets a second copy in `/Applications`).
 - Changing only the badge of an instance no longer deletes its custom icon image.
@@ -49,5 +55,6 @@ First public version (0.1.0), macOS only.
 
 ### Known limitations
 
-- Cowork inside instances has not been verified end to end.
+- Instances cannot link the computer to a Claude session, so local folders cannot be attached to Cowork sessions
+  in an instance (see the README).
 - Releases are not notarized yet.

@@ -133,6 +133,9 @@ pub struct BuildOptions {
     pub signing: SigningChoice,
     /// Quit the instance if it is running instead of failing.
     pub quit_if_running: bool,
+    /// Set when the build adopts a hand-made copy: the app being adopted. Only this app (besides the instance's
+    /// own previous build) may be replaced when the new app lands on an existing file name.
+    pub adoption_source: Option<PathBuf>,
 }
 
 /// What a successful [`Platform::build`] produced.

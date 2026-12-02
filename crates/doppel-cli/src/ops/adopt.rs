@@ -19,7 +19,7 @@ use crate::inspect::{
 };
 
 use super::edit::same_app;
-use super::{Progress, build_instance, expand_path};
+use super::{Progress, build_instance_from, expand_path};
 
 /// What was found in a legacy copy.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,7 +182,13 @@ pub fn adopt(
             return Err(doppel_core::Error::InstanceRunning(instance.name.clone()).into());
         }
         progress(BuildStep::Validate);
-        let (built, mut warnings) = build_instance(ctx, platform.as_ref(), &instance, progress)?;
+        let (built, mut warnings) = build_instance_from(
+            ctx,
+            platform.as_ref(),
+            &instance,
+            Some(&legacy.app_path),
+            progress,
+        )?;
         if !same_app(&legacy.app_path, &built.app_path) {
             // A different name builds a new app next to the old one; the old one goes to the Trash.
             if let Err(e) = platform.delete(&instance, true) {

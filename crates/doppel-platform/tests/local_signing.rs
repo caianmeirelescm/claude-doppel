@@ -267,6 +267,7 @@ fn an_instance_signed_with_the_local_identity_satisfies_its_designated_requireme
         .register(false)
         .data_root(&data_root)
         .home(root.join("fake-home"))
+        .lock_dir(home.join("locks"))
         .amfi_smoke(true)
         .signing_keychain(&keychain.path)
         .trust_local_certificate(false)
@@ -308,6 +309,7 @@ fn an_instance_signed_with_the_local_identity_satisfies_its_designated_requireme
                 base: None,
                 signing: SigningChoice::DoppelLocal,
                 quit_if_running: false,
+                adoption_source: None,
             },
             &mut |step| steps.push(step),
         )
@@ -324,6 +326,7 @@ fn an_instance_signed_with_the_local_identity_satisfies_its_designated_requireme
                 base: None,
                 signing: SigningChoice::Identity(sha1.clone()),
                 quit_if_running: false,
+                adoption_source: None,
             },
             &mut |step| steps.push(step),
         )
