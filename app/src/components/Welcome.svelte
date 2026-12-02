@@ -52,7 +52,8 @@
   }
 </script>
 
-<main class="welcome">
+<main class="welcome screen">
+  <div class="drag-strip" data-tauri-drag-region></div>
   <div class="card panel">
     <img class="logo" src="/doppel.png" alt="" width="96" height="96" />
     {#if store.unsupported}
@@ -111,7 +112,6 @@
 
 <style>
   .welcome {
-    height: 100%;
     display: grid;
     place-items: center;
     padding: 24px;

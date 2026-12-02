@@ -50,7 +50,7 @@
 
 <style>
   .banner {
-    margin: 0 20px;
+    margin: 0 20px 12px;
     align-items: center;
     flex-wrap: wrap;
   }

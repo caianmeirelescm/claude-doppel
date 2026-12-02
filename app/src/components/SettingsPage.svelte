@@ -120,7 +120,6 @@
 </script>
 
 <div class="page">
-  <h1>{t.title}</h1>
   <p class="saved small muted" role="status">
     {savedFlash ? `${savedFlash}: ${strings.common.saved}` : ""}
   </p>
@@ -359,14 +358,14 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
-    padding: 16px 20px 28px;
+    padding: 4px 20px 28px;
     max-width: 760px;
     margin: 0 auto;
     width: 100%;
   }
   .saved {
     min-height: 18px;
-    margin-top: -10px;
+    margin: -14px 0;
   }
   .section {
     padding: 16px 18px;

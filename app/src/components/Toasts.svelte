@@ -8,7 +8,7 @@
 
 <div class="toasts" aria-live="polite" role="status">
   {#each store.toasts as toast (toast.id)}
-    <div class="toast {toast.kind}">
+    <div class="toast popover {toast.kind}">
       <Icon name={toast.kind === "info" ? "check" : "alert"} />
       <span class="text">{toast.text}</span>
       <button
@@ -27,7 +27,7 @@
   .toasts {
     position: fixed;
     right: 16px;
-    bottom: 16px;
+    top: calc(var(--toolbar-h) + 4px);
     z-index: 200;
     display: flex;
     flex-direction: column;
@@ -41,10 +41,6 @@
     align-items: flex-start;
     gap: 8px;
     padding: 8px 6px 8px 12px;
-    background: var(--surface);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow-2);
     animation: rise 0.18s ease-out;
   }
   .toast :global(svg) {
@@ -68,7 +64,7 @@
   @keyframes rise {
     from {
       opacity: 0;
-      transform: translateY(6px);
+      transform: translateY(-6px);
     }
   }
 </style>

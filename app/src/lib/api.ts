@@ -270,3 +270,27 @@ export const onBuildFailed = (
 export const onBaseAppChanged = (
   handler: (status: AppStatus) => void,
 ): Promise<UnlistenFn> => subscribe<AppStatus>("base-app-changed", handler);
+
+// ---- window ------------------------------------------------------------------------------------
+
+/** Whether the window material (vibrancy) is behind the page, so the sidebar may be transparent. Never in a browser. */
+export const windowVibrancy = async (): Promise<boolean> =>
+  inTauri() ? invoke<boolean>("window_vibrancy").catch(() => false) : false;
+
+/** Calls `handler` whenever the window gains or loses focus. Returns the function that stops listening. */
+export const onWindowFocus = async (
+  handler: (focused: boolean) => void,
+): Promise<UnlistenFn> => {
+  if (inTauri()) {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    return getCurrentWindow().onFocusChanged((e) => handler(e.payload));
+  }
+  const focus = () => handler(true);
+  const blur = () => handler(false);
+  window.addEventListener("focus", focus);
+  window.addEventListener("blur", blur);
+  return () => {
+    window.removeEventListener("focus", focus);
+    window.removeEventListener("blur", blur);
+  };
+};

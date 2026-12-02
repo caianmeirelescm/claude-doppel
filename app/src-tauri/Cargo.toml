@@ -23,9 +23,13 @@ doppel-icons.workspace = true
 notify = "8.2.2"
 serde.workspace = true
 serde_json.workspace = true
-tauri.workspace = true
+tauri = { workspace = true, features = ["macos-private-api"] }
 tauri-plugin-dialog = "2.9.0"
 tauri-plugin-opener = "2.7.3"
+
+# Real window material (vibrancy) behind the sidebar; macOS only, so other targets compile without it.
+[target.'cfg(target_os = "macos")'.dependencies]
+window-vibrancy = "0.8"
 
 [dev-dependencies]
 base64 = "0.23.1"

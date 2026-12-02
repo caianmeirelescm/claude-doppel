@@ -10,7 +10,7 @@
 <div class="page">
   <header class="hero">
     <img src="/doppel.png" alt="" width="112" height="112" />
-    <h1>{PRODUCT}</h1>
+    <h2 class="product">{PRODUCT}</h2>
     <p class="muted">{t.version(store.status?.app_version ?? "")}</p>
     <p class="lead">{t.description}</p>
     <a
@@ -45,7 +45,7 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
-    padding: 20px 20px 28px;
+    padding: 4px 20px 28px;
     max-width: 640px;
     margin: 0 auto;
     width: 100%;
@@ -61,6 +61,10 @@
   .hero img {
     border-radius: 22%;
     margin-bottom: 6px;
+  }
+  .product {
+    font-size: 20px;
+    letter-spacing: -0.01em;
   }
   .lead {
     max-width: 460px;

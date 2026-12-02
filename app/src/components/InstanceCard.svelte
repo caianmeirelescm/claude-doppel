@@ -29,7 +29,7 @@
 </script>
 
 <article
-  class="card panel"
+  class="card card-surface"
   aria-label={instance.name}
   data-instance={instance.slug}
 >
@@ -85,14 +85,6 @@
       {/if}
       <button
         type="button"
-        class="btn btn-quiet"
-        title={t.signInTooltip}
-        onclick={() => (store.dialog = { type: "login", instance })}
-      >
-        <Icon name="key" size={14} />{t.signIn}
-      </button>
-      <button
-        type="button"
         class="btn {outdated ? 'btn-primary' : 'btn-quiet'}"
         disabled={rebuildBlocked}
         title={rebuildTip}
@@ -103,12 +95,23 @@
       <span class="spacer"></span>
       <button
         type="button"
-        class="btn btn-quiet"
+        class="btn btn-quiet btn-icon"
+        aria-label={t.signIn}
+        title={t.signInTooltip}
+        onclick={() => (store.dialog = { type: "login", instance })}
+      >
+        <Icon name="sign-in" size={15} />
+      </button>
+      <button
+        type="button"
+        class="btn btn-quiet btn-icon"
+        aria-label={t.edit}
+        title={t.edit}
         disabled={store.busy}
         onclick={() =>
           (store.dialog = { type: "form", mode: "edit", instance })}
       >
-        <Icon name="pencil" size={14} />{t.edit}
+        <Icon name="pencil" size={15} />
       </button>
       <button
         type="button"
@@ -135,12 +138,12 @@
   .top {
     display: flex;
     gap: 14px;
-    align-items: flex-start;
+    align-items: center;
   }
   .info {
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 4px;
     min-width: 0;
   }
   .name {
@@ -179,10 +182,9 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    flex-wrap: wrap;
-    margin: 0 -4px -4px;
-    padding-top: 8px;
-    border-top: 1px solid var(--border);
+    margin: auto -6px -6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--separator);
   }
   .actions :global(.btn:first-child) {
     margin-right: 4px;
