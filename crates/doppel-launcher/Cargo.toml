@@ -1,0 +1,10 @@
+[package]
+name = "doppel-launcher"
+description = "Tiny launcher binary that becomes the main executable of each Doppel instance."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]

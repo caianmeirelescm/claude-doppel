@@ -1,0 +1,16 @@
+[package]
+name = "doppel-cli"
+description = "Command-line interface (doppel) for Doppel for Claude."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+clap.workspace = true
+doppel-core.workspace = true
+
+[[bin]]
+name = "doppel"
+path = "src/main.rs"
