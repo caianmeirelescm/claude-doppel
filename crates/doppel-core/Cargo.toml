@@ -1,0 +1,21 @@
+[package]
+name = "doppel-core"
+description = "OS-independent model, store, version comparison and Platform trait for Doppel for Claude."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde"] }
+directories = "6.0.0"
+fs4 = "1.1.0"
+thiserror = "2.0.21"
+unicode-normalization = "0.1.26"
+uuid = { version = "1.26.1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

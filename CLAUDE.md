@@ -8,7 +8,8 @@ uma por conta. O plano completo, com arquitetura, marcos (M0–M8) e verificaç�
 
 - Converse com o usuário em português do Brasil.
 - O repositório é público: código, comentários, mensagens de commit, README e docs em **inglês**. O README
-  tem uma seção final em português. `docs/PLAN.md` fica em português (é o documento de planejamento).
+  tem uma versão completa em português do Brasil em `README.pt-BR.md`, que deve ser mantida em sincronia com o
+  `README.md` (mesmo PR). `docs/PLAN.md` fica em português (é o documento de planejamento).
 
 ## Git flow
 
@@ -25,6 +26,20 @@ uma por conta. O plano completo, com arquitetura, marcos (M0–M8) e verificaç�
   `export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"`.
 - Frontend: `pnpm install --frozen-lockfile` dentro de `app/` (a partir do M0).
 - Toda worktree nova precisa desses dois passos antes dos gates.
+- `app/src-tauri` embute `app/dist` em tempo de compilação (`tauri::generate_context!`). A pasta fica no git
+  com um `.gitkeep`, então `cargo clippy/test --workspace` funcionam num checkout limpo sem buildar o frontend;
+  `pnpm -C app build` (ou `pnpm -C app tauri build`) preenche a pasta com o bundle real.
+- Sidecars (`doppel` e `doppel-launcher` dentro de `Doppel for Claude.app/Contents/MacOS/`): o `tauri.conf.json`
+  **não** declara `externalBin` (o cargo exige os arquivos na compilação e os gates não os têm). Quem declara é
+  `app/src-tauri/tauri.bundle.conf.json`, mesclado automaticamente por `pnpm -C app tauri build` (o script
+  `app/scripts/tauri.mjs` adiciona `--config`). Para gerar o bundle:
+
+      pnpm -C app sidecars                          # cargo build --release + cópia para app/src-tauri/binaries/<nome>-<triple>
+      pnpm -C app tauri build --debug --bundles app
+
+  `pnpm -C app tauri build` sem rodar `sidecars` antes falha com uma mensagem clara. `app/src-tauri/binaries/`
+  fica fora do git (só `.gitkeep` e `README.md`). `pnpm -C app sidecars --debug` / `--target <triple>` existem.
+  `pnpm tauri dev` não usa sidecars: o app procura o launcher ao lado do executável e nos caminhos padrão.
 
 ## Quality gates
 
@@ -35,6 +50,11 @@ Rode antes de todo commit e antes de declarar qualquer coisa pronta (valem a par
     cargo test --workspace
     pnpm -C app lint
     pnpm -C app check
+    pnpm -C app test
+
+Os testes do frontend (Vitest + Testing Library, jsdom) rodam contra o backend de mentira `app/src/lib/mock.ts`, que
+só é usado fora do Tauri (navegador, `pnpm -C app dev`, testes); no navegador, `?mock=claude-missing|empty|limit|no-signing|untrusted|expiring`
+escolhe o cenário.
 
 Testes de integração (só macOS, precisam do Claude.app oficial instalado):
 `cargo test --workspace -- --ignored`. Eles constroem instâncias **apenas em diretórios temporários**.

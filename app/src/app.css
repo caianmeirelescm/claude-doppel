@@ -1,0 +1,474 @@
+/*
+ * Structure and behaviour shared by every component: reset, typography, layout, sizes, states.
+ * Colours, radii, shadows and materials come from the theme file (styles/theme-macos.css today, a Windows
+ * theme later), through the semantic tokens and the classes it defines.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--text);
+  overflow: hidden;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+h2 {
+  font-size: 15px;
+  font-weight: 650;
+}
+h3 {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+a {
+  color: var(--accent-text);
+  text-underline-offset: 2px;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.muted {
+  color: var(--text-2);
+}
+.small {
+  font-size: 12px;
+}
+.mono {
+  font-family: var(--mono);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+/* ---- window shell ---------------------------------------------------------------------------------------- */
+
+.window {
+  height: 100%;
+  display: grid;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+}
+
+.sidebar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 10px 12px;
+}
+/* The strip that holds the traffic lights (the window has an overlay title bar). */
+.sidebar-top {
+  flex: none;
+  height: var(--toolbar-h);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 2px 8px 14px;
+  font-weight: 650;
+  min-width: 0;
+}
+.brand img {
+  flex: none;
+  border-radius: 22%;
+}
+.brand span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.side-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.side-item .glyph {
+  flex: none;
+  display: inline-flex;
+}
+.side-item .label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The content column scrolls as one piece; the toolbar sticks to its top. */
+.content {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.toolbar {
+  /* The empty toolbar area drags the window (data-tauri-drag-region); keep the arrow cursor there. */
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--toolbar-h);
+  padding: 6px 18px 6px 20px;
+}
+.toolbar::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 -10px;
+  z-index: -1;
+  pointer-events: none;
+}
+.title-block {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.title-block h1 {
+  font-size: 15px;
+  line-height: 1.2;
+}
+.title-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.subtitle {
+  font-size: 11.5px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.count {
+  flex: none;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tool:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.tool-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.split {
+  position: relative;
+  display: inline-flex;
+}
+.split .main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  padding-right: 12px;
+}
+.split .more {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  padding: 0 9px 0 8px;
+}
+
+.view {
+  padding-top: 6px;
+  padding-bottom: 28px;
+}
+
+/* ---- screens without the sidebar (loading, welcome, failure) ---------------------------------------- */
+
+.screen {
+  position: relative;
+  height: 100%;
+  background: var(--content-bg);
+}
+.drag-strip {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--toolbar-h);
+  z-index: 5;
+}
+
+/* In a browser there is no real title bar: draw the three window controls so screenshots read as a window. */
+:root.in-browser .sidebar::before,
+:root.in-browser .screen::before {
+  content: "";
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  z-index: 6;
+  background: #ff5f57;
+  box-shadow:
+    20px 0 0 #febc2e,
+    40px 0 0 #28c840,
+    inset 0 0 0 0.5px rgba(0, 0, 0, 0.18),
+    20px 0 0 0.5px rgba(0, 0, 0, 0.12);
+}
+
+@media (max-width: 860px) {
+  :root {
+    --sidebar-w: 204px;
+  }
+  .tool .tool-text {
+    display: none;
+  }
+  .tool.collapsible {
+    padding: 0 10px;
+  }
+  .subtitle {
+    display: none;
+  }
+}
+
+/* ---- buttons (colours: theme) ------------------------------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s;
+}
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn-quiet {
+  padding: 4px 8px;
+}
+.btn-lg {
+  min-height: 34px;
+  padding: 6px 16px;
+  font-size: 14px;
+}
+.btn-icon {
+  padding: 4px;
+  min-width: 28px;
+}
+
+/* ---- forms ---------------------------------------------------------------------------------------------- */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.field > label,
+.label {
+  font-weight: 600;
+}
+.hint {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.error-text {
+  color: var(--danger-text);
+  font-size: 12px;
+}
+
+.input,
+.select {
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 9px;
+  color: var(--text);
+}
+.input::placeholder {
+  color: var(--text-3);
+}
+
+input[type="color"] {
+  width: 38px;
+  height: 28px;
+  padding: 2px;
+  cursor: pointer;
+}
+
+input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+}
+
+/* ---- surfaces ------------------------------------------------------------------------------------------- */
+
+.alert {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+}
+.alert svg {
+  flex: none;
+  margin-top: 1px;
+}
+.alert-error {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+}
+.alert-warn {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+  border-color: color-mix(in srgb, var(--warn) 30%, transparent);
+}
+.alert-info {
+  background: var(--info-soft);
+  color: var(--info-text);
+  border-color: color-mix(in srgb, var(--info-text) 25%, transparent);
+}
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  display: inline-block;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---- dialogs (used inside Modal.svelte by every dialog) ------------------------------------------------- */
+
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 8px 20px 16px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--separator);
+}

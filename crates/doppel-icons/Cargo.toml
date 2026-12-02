@@ -1,0 +1,18 @@
+[package]
+name = "doppel-icons"
+description = "Icon rendering for Doppel instances."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ab_glyph = "0.2.32"
+base64 = "0.23.1"
+icns = "0.4.0"
+image = { version = "0.25.9", default-features = false, features = ["png", "jpeg", "ico"] }
+thiserror = "2.0.21"
+
+[dev-dependencies]
+tempfile = "3.27.0"

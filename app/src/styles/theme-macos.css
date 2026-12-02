@@ -1,0 +1,512 @@
+/*
+ * macOS theme: Liquid Glass as described by Apple's current Human Interface Guidelines (macOS 27).
+ *
+ * This file owns every colour, radius, shadow and material. Components and app.css only use the semantic tokens
+ * and classes defined here, so a `theme-windows.css` (Fluent / WinUI 3) can replace this file without touching a
+ * component. See docs/DESIGN.md for the rules behind the values.
+ *
+ * Layers (HIG "Materials"):
+ *   content layer     standard, opaque surfaces: window background, cards, form fields.     (--content-bg, --surface)
+ *   functional layer  Liquid Glass, regular variant, used sparingly: sidebar, toolbar controls, sheets, popovers,
+ *                     toasts.                                                                (--glass-*)
+ */
+
+:root {
+  /* ---- type ---------------------------------------------------------------------------------------------- */
+  --font:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI",
+    sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* ---- content layer: standard materials (light) ---------------------------------------------------------- */
+  --content-bg: #f6f4f1;
+  --surface: #ffffff;
+  --surface-2: #faf9f7;
+  --surface-hover: #efece7;
+  --field-bg: #ffffff;
+  --border: rgba(40, 30, 20, 0.1);
+  --border-strong: rgba(40, 30, 20, 0.2);
+  --separator: rgba(40, 30, 20, 0.1);
+
+  /* Labels. Solid colours so the contrast does not depend on what sits behind (all >= 4.5:1 on the content layer). */
+  --text: #1d1d1f;
+  --text-2: #52525a;
+  --text-3: #6a6a70;
+
+  /* ---- accent: warm terracotta (the Doppel icon) ---------------------------------------------------------- */
+  --accent: #bd4d26;
+  --accent-hover: #ab4422;
+  --accent-active: #98391b;
+  --accent-contrast: #ffffff;
+  --accent-soft: #fbe8df;
+  --accent-text: #a23f1c;
+  /* Sidebar and window symbols use the accent; an inactive window turns them neutral, like system windows. */
+  --accent-icon: #c9572f;
+
+  --danger: #c0392b;
+  --danger-soft: #fbe6e3;
+  --danger-text: #a52f22;
+  --ok: #2e7d4f;
+  --ok-soft: #e1f2e8;
+  --ok-text: #1f6a3d;
+  --warn: #b0700c;
+  --warn-soft: #fbefd5;
+  --warn-text: #7f5006;
+  --info-soft: #e8eefb;
+  --info-text: #2a4fa0;
+  --toggle-off: rgba(60, 60, 70, 0.28);
+
+  /* ---- shape: less round than macOS 26; concentric where shapes nest (outer = inner + inset) -------------- */
+  --radius-xs: 4px;
+  --radius-sm: 7px; /* buttons, fields */
+  --radius: 14px; /* cards and grouped sections */
+  --radius-popover: 12px; /* menus; items are 6px inside a 6px inset */
+  --radius-sheet: 18px;
+  --radius-pill: 999px;
+
+  /* ---- Liquid Glass, regular variant: blur + luminosity adjustment, a little more opaque than macOS 26 --- */
+  --glass-bg: rgba(255, 255, 255, 0.66);
+  --glass-bg-sheet: rgba(250, 249, 247, 0.82);
+  --glass-bg-sidebar: rgba(240, 237, 232, 0.66);
+  --glass-blur: blur(24px) saturate(1.7);
+  --glass-blur-sheet: blur(36px) saturate(1.7);
+  /* A darker edge plus a brighter specular highlight give the depth. */
+  --glass-edge: rgba(0, 0, 0, 0.14);
+  --glass-edge-soft: rgba(0, 0, 0, 0.08);
+  --glass-spec: rgba(255, 255, 255, 0.9);
+  --glass-rim:
+    inset 0 0 0 0.5px var(--glass-edge), inset 0 1px 0 var(--glass-spec);
+
+  /* ---- elevation: the active window casts a stronger shadow; see :root.window-inactive -------------------- */
+  --shadow-1:
+    0 0 0 0.5px rgba(40, 25, 10, 0.05), 0 1px 2px rgba(40, 25, 10, 0.06);
+  --shadow-2:
+    0 8px 24px rgba(30, 20, 10, 0.18), 0 1px 4px rgba(30, 20, 10, 0.1);
+  --shadow-modal:
+    0 28px 70px rgba(25, 12, 4, 0.3), 0 4px 14px rgba(25, 12, 4, 0.14);
+  --scrim: rgba(20, 14, 8, 0.2);
+  --focus-ring: color-mix(in srgb, var(--accent) 55%, transparent);
+
+  /* ---- window ---------------------------------------------------------------------------------------------- */
+  --sidebar-w: 232px;
+  --toolbar-h: 52px;
+  /* Backdrop behind everything, only visible through the glass sidebar when the OS material is not there
+     (browser, other platforms): a quiet neutral gradient, never a wallpaper. */
+  --backdrop:
+    radial-gradient(120% 90% at 0% 0%, #e9d9cf 0%, transparent 60%),
+    radial-gradient(100% 90% at 100% 100%, #d6dbe6 0%, transparent 65%), #e4e0da;
+
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text);
+  color-scheme: light dark;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --content-bg: #1e1d1c;
+    --surface: #2a2927;
+    --surface-2: #242321;
+    --surface-hover: #363431;
+    --field-bg: rgba(255, 255, 255, 0.07);
+    --border: rgba(255, 245, 235, 0.11);
+    --border-strong: rgba(255, 245, 235, 0.24);
+    --separator: rgba(255, 245, 235, 0.1);
+
+    --text: #f5f5f7;
+    --text-2: #c2c2c8;
+    --text-3: #9d9da4;
+
+    --accent: #dc6a42;
+    --accent-hover: #e67d57;
+    --accent-active: #ee8c68;
+    --accent-contrast: #1b0f09;
+    --accent-soft: #432719;
+    --accent-text: #f0a384;
+    --accent-icon: #ee7b52;
+
+    --danger: #e5675a;
+    --danger-soft: #4a2420;
+    --danger-text: #f3a097;
+    --ok: #55b47c;
+    --ok-soft: #1f3a2b;
+    --ok-text: #86d1a5;
+    --warn: #e0a037;
+    --warn-soft: #43331a;
+    --warn-text: #efc374;
+    --info-soft: #1f2a46;
+    --info-text: #9db6ee;
+    --toggle-off: rgba(255, 255, 255, 0.22);
+
+    --glass-bg: rgba(60, 58, 56, 0.6);
+    --glass-bg-sheet: rgba(44, 42, 40, 0.84);
+    --glass-bg-sidebar: rgba(44, 42, 40, 0.62);
+    --glass-edge: rgba(0, 0, 0, 0.5);
+    --glass-edge-soft: rgba(0, 0, 0, 0.35);
+    --glass-spec: rgba(255, 255, 255, 0.22);
+
+    --shadow-1: 0 0 0 0.5px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-2: 0 10px 28px rgba(0, 0, 0, 0.55), 0 1px 4px rgba(0, 0, 0, 0.4);
+    --shadow-modal:
+      0 28px 70px rgba(0, 0, 0, 0.65), 0 4px 14px rgba(0, 0, 0, 0.45);
+    --scrim: rgba(0, 0, 0, 0.42);
+
+    --backdrop:
+      radial-gradient(120% 90% at 0% 0%, #3b2c25 0%, transparent 60%),
+      radial-gradient(100% 90% at 100% 100%, #26303f 0%, transparent 65%),
+      #1a1918;
+  }
+}
+
+/* ---- window state ---------------------------------------------------------------------------------------- */
+
+/* An unfocused window softens its shadows and goes neutral (toggled from the Tauri focus events). */
+:root.window-inactive {
+  --shadow-2:
+    0 4px 14px rgba(30, 20, 10, 0.1), 0 1px 3px rgba(30, 20, 10, 0.06);
+  --shadow-modal:
+    0 12px 32px rgba(25, 12, 4, 0.14), 0 2px 8px rgba(25, 12, 4, 0.08);
+  --accent-icon: var(--text-3);
+}
+@media (prefers-color-scheme: dark) {
+  :root.window-inactive {
+    --shadow-2: 0 4px 14px rgba(0, 0, 0, 0.35);
+    --shadow-modal: 0 12px 32px rgba(0, 0, 0, 0.4);
+  }
+}
+
+/* The OS draws a material behind the page: let it show through the sidebar. */
+:root.native-vibrancy,
+:root.native-vibrancy body {
+  background: transparent;
+}
+
+/* ---- page and window shell ------------------------------------------------------------------------------- */
+
+html,
+body {
+  background: var(--backdrop);
+}
+
+.window {
+  background: transparent;
+}
+
+/* Sidebar: edge to edge, full height, never floating. Glass in the browser; the real material in Tauri. */
+.sidebar {
+  background: var(--glass-bg-sidebar);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: inset -0.5px 0 0 var(--glass-edge-soft);
+}
+:root.native-vibrancy .sidebar {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.side-item {
+  color: var(--text);
+}
+.side-item:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.side-item[aria-current="page"] {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  font-weight: 600;
+}
+.side-item .glyph {
+  color: var(--accent-icon);
+}
+.side-count {
+  color: var(--text-2);
+}
+
+/* Content layer: a standard, opaque material (never transparent, so it stays readable over any desktop). */
+.content {
+  background: var(--content-bg);
+  box-shadow: -0.5px 0 0 var(--glass-edge-soft);
+}
+
+/* ---- toolbar ---------------------------------------------------------------------------------------------- */
+
+/* Scroll edge effect: content fades out under the toolbar instead of meeting a hard line. */
+.toolbar::before {
+  background: linear-gradient(
+    to bottom,
+    var(--content-bg) 55%,
+    color-mix(in srgb, var(--content-bg) 0%, transparent)
+  );
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 62%, transparent);
+  mask-image: linear-gradient(to bottom, #000 62%, transparent);
+}
+.subtitle {
+  color: var(--text-2);
+}
+.count {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text-2);
+}
+.count.full {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+/* Toolbar controls are the glass: regular variant, capsule, specular highlight. */
+.tool {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 0;
+  box-shadow:
+    var(--glass-rim),
+    0 1px 3px rgba(0, 0, 0, 0.1);
+  color: var(--text);
+}
+.tool:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--glass-bg) 70%, var(--surface));
+}
+/* The one prominent action: tinted glass. */
+.tool-prominent {
+  background: linear-gradient(
+    to bottom,
+    var(--accent),
+    color-mix(in srgb, var(--accent) 92%, black)
+  );
+  box-shadow:
+    inset 0 0 0 0.5px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    0 2px 6px color-mix(in srgb, var(--accent) 35%, transparent);
+  color: var(--accent-contrast);
+  font-weight: 600;
+}
+.tool-prominent:hover:not(:disabled) {
+  background: linear-gradient(
+    to bottom,
+    var(--accent-hover),
+    color-mix(in srgb, var(--accent-hover) 92%, black)
+  );
+}
+.tool-prominent:active:not(:disabled) {
+  background: var(--accent-active);
+}
+.tool-prominent.more {
+  box-shadow:
+    inset 0 0 0 0.5px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    inset 1px 0 0 rgba(255, 255, 255, 0.28),
+    0 2px 6px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.tool-badge {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+/* ---- buttons (content layer: standard controls) -------------------------------------------------------- */
+
+.btn {
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow:
+    0 0 0 0.5px var(--border-strong),
+    0 1px 1.5px rgba(30, 20, 10, 0.08);
+}
+.btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.btn:active:not(:disabled) {
+  background: color-mix(in srgb, var(--surface-hover) 80%, var(--text));
+}
+.btn-primary {
+  background: var(--accent);
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 1px 2px rgba(30, 20, 10, 0.15);
+  color: var(--accent-contrast);
+  font-weight: 600;
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.btn-primary:active:not(:disabled) {
+  background: var(--accent-active);
+}
+.btn-quiet {
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+}
+.btn-quiet:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+.btn-quiet:active:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+.btn-danger {
+  background: var(--danger);
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+.btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 88%, black);
+}
+
+.input,
+.select {
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--field-bg);
+  box-shadow:
+    0 0 0 0.5px var(--border-strong),
+    inset 0 1px 1.5px rgba(30, 20, 10, 0.1);
+}
+.input[aria-invalid="true"] {
+  box-shadow: 0 0 0 1px var(--danger);
+}
+.input:focus-visible,
+.select:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 0;
+}
+input[type="color"] {
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--field-bg);
+  box-shadow: 0 0 0 0.5px var(--border-strong);
+}
+:focus-visible {
+  outline: 3px solid var(--focus-ring);
+}
+
+/* ---- surfaces ---------------------------------------------------------------------------------------------- */
+
+.panel {
+  background: var(--surface);
+  border: 0;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
+}
+.alert {
+  border-radius: 10px;
+}
+
+/* Sheets, dialogs, popovers and toasts: the functional layer floating above the content. */
+.scrim {
+  background: var(--scrim);
+}
+.sheet {
+  background: var(--glass-bg-sheet);
+  -webkit-backdrop-filter: var(--glass-blur-sheet);
+  backdrop-filter: var(--glass-blur-sheet);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--glass-rim), var(--shadow-modal);
+}
+.sheet .modal-footer,
+.sheet .dialog-head {
+  border-color: var(--separator);
+}
+.popover {
+  background: var(--glass-bg-sheet);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-radius: var(--radius-popover);
+  box-shadow: var(--glass-rim), var(--shadow-2);
+}
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+/* Instance cards: content layer, so a plain thick material. No glass, no highlight. */
+.card-surface {
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
+}
+.tile-new {
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text-2);
+}
+.tile-new:hover {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  color: var(--text);
+  border-color: var(--text-3);
+}
+
+/* ---- accessibility ------------------------------------------------------------------------------------------ */
+
+/* Reduce Transparency: every glass surface becomes opaque, the backdrop goes flat. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-bg: var(--surface);
+    --glass-bg-sheet: var(--surface);
+    --glass-bg-sidebar: var(--surface-2);
+    --glass-blur: none;
+    --glass-blur-sheet: none;
+    --scrim: rgba(0, 0, 0, 0.45);
+  }
+  .sidebar,
+  :root.native-vibrancy .sidebar {
+    background: var(--surface-2);
+  }
+  .toolbar::before {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--content-bg);
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .tool {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Increase Contrast: stronger borders and text, no translucency tricks needed for legibility. */
+@media (prefers-contrast: more) {
+  :root {
+    --border: rgba(0, 0, 0, 0.45);
+    --border-strong: rgba(0, 0, 0, 0.7);
+    --separator: rgba(0, 0, 0, 0.45);
+    --text-2: #3a3a3f;
+    --text-3: #4a4a50;
+    --glass-edge: rgba(0, 0, 0, 0.6);
+    --glass-edge-soft: rgba(0, 0, 0, 0.45);
+    --glass-bg: var(--surface);
+    --glass-bg-sheet: var(--surface);
+    --glass-bg-sidebar: var(--surface-2);
+    --accent-text: #8c3515;
+  }
+  :focus-visible {
+    outline-width: 3px;
+    outline-color: var(--accent-text);
+  }
+  .panel,
+  .card-surface {
+    box-shadow: 0 0 0 1px var(--border);
+  }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root {
+    --border: rgba(255, 255, 255, 0.55);
+    --border-strong: rgba(255, 255, 255, 0.8);
+    --separator: rgba(255, 255, 255, 0.5);
+    --text-2: #e4e4e8;
+    --text-3: #d0d0d6;
+    --glass-edge: rgba(255, 255, 255, 0.6);
+    --glass-edge-soft: rgba(255, 255, 255, 0.45);
+    --accent-text: #f7b99f;
+  }
+}

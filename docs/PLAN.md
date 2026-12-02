@@ -1,5 +1,7 @@
 # Doppel for Claude — gerenciador de instâncias do Claude Desktop
 
+> **Status (2026-12-02):** implementado na branch `feature/doppel-plan` — marcos M0 a M6 (inclusive empacotamento, instalação do comando `doppel` e workflow de release). Pendente: verificação de ponta a ponta do Cowork e do passo de confiança do certificado numa máquina real, Developer ID/notarização, Windows e Linux (M7/M8). O primeiro release ainda não foi publicado.
+
 ## Context
 
 Hoje o Claude Desktop não suporta várias contas. Montamos à mão o "Claude Personal": uma cópia do `Claude.app` com wrapper `--user-data-dir`, bundle id próprio, ícone recolorido e assinatura com o certificado Apple Development. A assinatura é necessária para as permissões de privacidade (TCC) ficarem salvas. Tudo isso vive num script (`~/.local/bin/rebuild-claude-personal` + `~/.local/share/claude-personal/recolor.swift`).
@@ -116,7 +118,7 @@ Binário Rust pequeno (sem runtime pesado, abre em menos de 50 ms):
 - **Instâncias:** grid de cards com ícone, nome, versão, status (aberta / desatualizada / quebrada) e ações Abrir, Entrar na conta, Reconstruir, Editar, Excluir. O botão "Nova instância" fica desabilitado ao atingir o limite.
 - **Criar/Editar:** nome, editor de ícone (paleta de presets com cores de fundo/estrela, upload de imagem, badge) com **preview ao vivo** renderizado pelo Rust (PNG em base64), toggle "Verificar atualizações ao abrir". Salvar dispara o rebuild com barra de progresso, via eventos Tauri emitidos por etapa.
 - **Configurações:** caminho do Claude.app base, identidade de assinatura (lista do `security find-identity`), máximo de instâncias, padrão do toggle, botão "Reconstruir todas desatualizadas".
-- **Assinatura sem certificado Apple:** assistente para criar um certificado autoassinado "Doppel Local Signing". O app gera o certificado; a confiança para codeSign é aprovada pelo usuário no prompt do macOS. Ad-hoc fica como último recurso, com aviso de que as permissões não persistem.
+- **Assinatura (decisão de 2026-12-01: certificado local como padrão):** na primeira execução o Doppel gera um certificado autoassinado **"Doppel Local Signing"** na máquina do usuário (validade longa, sem conta Apple). A confiança para codeSign é aprovada pelo usuário no prompt do macOS. Ele é a identidade padrão de todas as instâncias. Um certificado Apple Development pode ser escolhido nas configurações. Ad-hoc é último recurso, com aviso de que as permissões não persistem. Nenhum certificado de quem desenvolve o Doppel é usado ou distribuído.
 - **Sidecars:** `doppel-launcher` e `doppel-cli` vão embutidos via `externalBin`. Há uma opção "Instalar comando `doppel` no terminal" (symlink em `~/.local/bin`).
 - **O próprio app:** nome exibido "Doppel for Claude" (`Doppel for Claude.app`).
 - **Ícone do Doppel:** desenho **original** (ex.: duas silhuetas/janelas sobrepostas), **sem** usar a estrela/logo do Claude. Os ícones das *instâncias* podem recolorir a estrela porque são gerados localmente a partir do Claude.app instalado do usuário, sem redistribuir o logo.
@@ -131,7 +133,7 @@ Binário Rust pequeno (sem runtime pesado, abre em menos de 50 ms):
   - o launcher é um executável pequeno (o `doppel-launcher` compilado para Windows), dispensando o truque de `.vbs`. Os atalhos `.lnk` ganham ícone próprio (crate `ico`) e `AppUserModelID` distinto.
 
   Sem cópia e sem assinatura.
-- **Linux:** não há Claude Desktop oficial. Suportar builds da comunidade (AppImage/deb) com arquivos `.desktop` usando `--user-data-dir`, `StartupWMClass` distinto e ícone PNG. Também começa com spike.
+- **Linux:** (atualizado 2026-12-02) existe o Claude Desktop oficial para Linux em beta (`.deb` para Ubuntu 22.04+/Debian 12+, atualiza via apt, Cowork com QEMU/KVM). Estratégia `Shortcut` com arquivos `.desktop` chamando `claude-desktop --user-data-dir=...`, `StartupWMClass` distinto e ícone PNG. Começa com spike (Electron? pasta de dados? WM_CLASS? keyring compartilhado?). Detalhes em `docs/PORTING.md`.
 - O que é específico do macOS fica isolado em `doppel-platform/macos`. Core, CLI e UI são compartilhados. Documentar em `docs/PORTING.md`.
 
 ## Marcos
@@ -151,7 +153,7 @@ Repositório público `github.com/caianmeirelescm/claude-doppel`. Arquivos:
 - **`README.md` completo** (em inglês, com seção em português no final, como no repo de referência):
   1. o que é e por que existe (uma conta por instância, lado a lado) + screenshot/GIF;
   2. aviso: ferramenta não oficial, sem vínculo com a Anthropic, não redistribui o Claude (só copia e relança o app instalado);
-  3. requisitos: macOS 13+, Claude Desktop oficial instalado (link `claude.ai/download`), certificado de assinatura recomendado (Apple Development gratuito via Xcode, ou o certificado local criado pelo Doppel);
+  3. requisitos: macOS 13+, Claude Desktop oficial instalado (link `claude.ai/download`), assinatura feita pelo certificado local que o próprio Doppel cria (Apple Development opcional);
   4. **instalação:** baixar o `.dmg` da página de Releases; compilar do código (Rust, Node/pnpm, `pnpm tauri build`); instalar o comando `doppel` no terminal;
   5. **uso pela GUI:** primeira abertura, criar instância, nome e ícone, entrar na conta (fechar as outras por causa do `claude://`), permissões de privacidade, atualizações ao abrir (toggle), reconstruir, excluir;
   6. **uso pela CLI:** referência de todos os subcomandos com exemplos;

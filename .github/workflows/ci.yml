@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  gates:
+    name: Gates (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    steps:
+      # Keep LF line endings on Windows so prettier and rustfmt checks behave the same everywhere.
+      - name: Configure git line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - name: Install Tauri system dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            build-essential \
+            curl \
+            wget \
+            file
+
+      - name: Install Rust (stable, with clippy and rustfmt)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: app/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        run: pnpm -C app install --frozen-lockfile
+
+      - name: rustfmt
+        run: cargo fmt --all -- --check
+
+      - name: clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: cargo test
+        if: runner.os != 'Windows'
+        run: cargo test --workspace --no-fail-fast
+
+      # The CLI and the launcher implement the macOS backend (app bundles, Info.plist, wrapper scripts, Unix
+      # paths); on Windows they only have to compile until the Windows port exists (see docs/PORTING.md).
+      - name: cargo test (OS-neutral crates)
+        if: runner.os == 'Windows'
+        run: cargo test -p doppel-core -p doppel-icons -p doppel-platform -p doppel-app --no-fail-fast
+
+      - name: Frontend lint
+        run: pnpm -C app lint
+
+      - name: Frontend type check
+        run: pnpm -C app check
+
+      - name: Frontend tests
+        run: pnpm -C app test
+
+      - name: Repository checks (versions in sync, Markdown links)
+        run: |
+          node scripts/check-versions.mjs
+          node scripts/check-links.mjs

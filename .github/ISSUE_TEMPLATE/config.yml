@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/caianmeirelescm/claude-doppel/security/advisories/new
+    about: Please report vulnerabilities privately. Do not open a public issue.
+  - name: Download Claude Desktop (not part of this project)
+    url: https://claude.ai/download
+    about: Doppel for Claude needs the official Claude Desktop app. Problems with Claude itself belong to Anthropic.
