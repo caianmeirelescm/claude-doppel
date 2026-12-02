@@ -141,6 +141,14 @@ pub enum Error {
     #[error("the Claude Desktop app was not found; install it from https://claude.ai/download")]
     BaseAppNotFound,
 
+    /// The code-signing identity the settings ask for does not exist on this machine.
+    #[error("the code-signing identity {0:?} was not found in the keychain")]
+    SigningIdentityMissing(String),
+
+    /// The instance is running, so it cannot be rebuilt or deleted.
+    #[error("{0:?} is running; quit it first")]
+    InstanceRunning(String),
+
     /// A platform backend failed.
     #[error("{0}")]
     Platform(String),
