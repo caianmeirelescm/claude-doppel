@@ -22,6 +22,9 @@ import type {
 } from "./api";
 import { strings } from "./strings";
 
+/** How often the instance list is refreshed while the window is visible. */
+const REFRESH_INTERVAL_MS = 4000;
+
 export type View = "instances" | "settings" | "about";
 export type BuildKind = "create" | "edit" | "rebuild" | "rebuild_all" | "adopt";
 
@@ -82,6 +85,7 @@ export class AppStore {
   icons = $state<Record<string, string>>({});
 
   private unlisten: UnlistenFn[] = [];
+  private poll: ReturnType<typeof setInterval> | undefined;
   private pendingIcons = new SvelteSet<string>();
   private failedIcons = new SvelteSet<string>();
   private toastId = 0;
@@ -139,17 +143,34 @@ export class AppStore {
       api.onBaseAppChanged((status) => {
         void this.applyStatus(status);
       }),
+      // Instances are opened and quit outside Doppel (Dock, Cmd+Q): refresh when the window comes back.
+      api.onWindowFocus((focused) => {
+        if (focused) void this.refreshQuietly();
+      }),
     ]);
     if (this.disposed) {
       handlers.forEach((stop) => stop());
       return;
     }
     this.unlisten = handlers;
+    // ...and while it stays in front, so "Running" never sticks after an app was quit.
+    this.poll = setInterval(
+      () => void this.refreshQuietly(),
+      REFRESH_INTERVAL_MS,
+    );
     await this.load();
+  }
+
+  /** Refreshes the lists unless a build is running or the window is hidden. */
+  private async refreshQuietly(): Promise<void> {
+    if (this.busy || this.disposed || document.visibilityState === "hidden")
+      return;
+    await this.refreshLists();
   }
 
   dispose(): void {
     this.disposed = true;
+    clearInterval(this.poll);
     this.unlisten.forEach((stop) => stop());
     this.unlisten = [];
   }

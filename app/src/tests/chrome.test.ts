@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   INACTIVE_CLASS,
@@ -55,6 +55,25 @@ describe("window drag region", () => {
     expect(toolbar).toHaveAttribute("data-tauri-drag-region");
     expect(toolbar?.querySelector(".tools")).toHaveAttribute(
       "data-tauri-drag-region",
+    );
+  });
+});
+
+describe("running state refresh", () => {
+  it("drops the Running badge once the app was quit outside Doppel", async () => {
+    const { mock } = await import("../lib/mock");
+    const { renderApp, card } = await import("./helpers");
+    const { within } = await import("@testing-library/svelte");
+    mock.reset();
+    renderApp();
+    const work = await card("Work");
+    expect(within(work).getByText("Running")).toBeInTheDocument();
+
+    mock.setRunning("Work", false);
+    window.dispatchEvent(new Event("focus"));
+
+    await vi.waitFor(() =>
+      expect(within(work).queryByText("Running")).not.toBeInTheDocument(),
     );
   });
 });

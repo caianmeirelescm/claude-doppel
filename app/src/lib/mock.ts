@@ -623,6 +623,11 @@ class MockBackend {
     };
   }
 
+  /** Test/demo control: an app was opened or quit outside Doppel. */
+  setRunning(name: string, running: boolean): void {
+    this.find(name).running = running;
+  }
+
   private find(key: string): InstanceView {
     const found = this.instances.find(
       (i) =>
