@@ -294,8 +294,12 @@ pub enum SigningChoice {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Path of the official Claude app; `None` means autodetect.
+    /// Path of the official Claude app that the user chose explicitly; `None` means autodetect.
     pub base_app_path: Option<PathBuf>,
+    /// Where the official app was found by the last successful build (autodetected). The launcher reads it to
+    /// look for updates without searching; it is bookkeeping, not a user setting, and never overrides
+    /// [`Settings::base_app_path`].
+    pub resolved_base_app_path: Option<PathBuf>,
     /// Identity used to sign instances.
     pub signing: SigningChoice,
     /// Maximum number of instances, `1..=`[`MAX_INSTANCES_CEILING`].
@@ -308,6 +312,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             base_app_path: None,
+            resolved_base_app_path: None,
             signing: SigningChoice::default(),
             max_instances: DEFAULT_MAX_INSTANCES,
             default_update_check: true,

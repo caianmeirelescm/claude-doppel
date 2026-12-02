@@ -37,6 +37,7 @@ pub(crate) fn build_instance(
 ) -> Result<(Instance, Vec<String>)> {
     let base = ctx.require_base()?;
     let settings = ctx.settings()?;
+    let base_path = base.path.clone();
     let options = BuildOptions {
         base: Some(base),
         signing: settings.signing,
@@ -49,6 +50,13 @@ pub(crate) fn build_instance(
         i.skipped_version = None;
         Ok(())
     })?;
+    // Remember where the official app was found, so the launcher can look for updates there without searching.
+    // Bookkeeping only: a failure to save it must not fail a build that succeeded.
+    if settings.resolved_base_app_path.as_ref() != Some(&base_path) {
+        let _ = ctx
+            .store
+            .update_settings(|s| s.resolved_base_app_path = Some(base_path));
+    }
     Ok((updated, outcome.warnings))
 }
 
@@ -174,6 +182,14 @@ pub(crate) mod testing {
                 .push(format!("launch {}", instance.name));
             Ok(())
         }
+        fn launch_skipping_update_check(&self, instance: &Instance) -> CoreResult<()> {
+            self.log
+                .lock()
+                .unwrap()
+                .events
+                .push(format!("launch {} (skip update check)", instance.name));
+            Ok(())
+        }
         fn signing_identities(&self) -> CoreResult<Vec<SigningIdentity>> {
             Ok(Vec::new())
         }
@@ -259,6 +275,23 @@ pub(crate) mod testing {
 
         pub fn events(&self) -> Vec<String> {
             self.log.lock().unwrap().events.clone()
+        }
+
+        /// Moves the app of `instance` into `<root>/elsewhere/` (like an app adopted in another folder), so
+        /// that it no longer lives in the configured apps folder. Returns the new folder.
+        pub fn move_app_elsewhere(&self, instance: &Instance) -> PathBuf {
+            let elsewhere = self.dir.path().canonicalize().unwrap().join("elsewhere");
+            fs::create_dir_all(&elsewhere).unwrap();
+            let target = elsewhere.join(instance.app_path.file_name().unwrap());
+            fs::rename(&instance.app_path, &target).unwrap();
+            self.ctx
+                .store
+                .update(instance.id, |i| {
+                    i.app_path = target.clone();
+                    Ok(())
+                })
+                .unwrap();
+            elsewhere
         }
     }
 }

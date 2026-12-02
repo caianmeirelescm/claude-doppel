@@ -14,6 +14,7 @@ use tempfile::TempDir;
 
 const ID_KEY: &str = "DoppelInstanceId";
 const DATA_DIR_KEY: &str = "DoppelDataDir";
+const CONFIG_DIR_KEY: &str = "DoppelClaudeConfigDir";
 
 /// Knobs of one scenario; the defaults describe an outdated instance with the toggle on.
 struct Scenario {
@@ -26,6 +27,8 @@ struct Scenario {
     registered: bool,
     /// `DoppelDataDir` written to the bundle's Info.plist.
     plist_data_dir: bool,
+    /// `DoppelClaudeConfigDir` written to the bundle's Info.plist (relative to the temp root).
+    plist_config_dir: Option<&'static str>,
 }
 
 impl Default for Scenario {
@@ -38,6 +41,7 @@ impl Default for Scenario {
             config_dir: None,
             registered: true,
             plist_data_dir: false,
+            plist_config_dir: None,
         }
     }
 }
@@ -120,6 +124,12 @@ impl Fixture {
         if scenario.plist_data_dir {
             entries.push((DATA_DIR_KEY, plist_dir.as_str()));
         }
+        let plist_config = scenario
+            .plist_config_dir
+            .map(|dir| root.join(dir).display().to_string());
+        if let Some(dir) = &plist_config {
+            entries.push((CONFIG_DIR_KEY, dir.as_str()));
+        }
         write_plist(&bundle.join("Contents/Info.plist"), &entries);
 
         Self {
@@ -136,19 +146,47 @@ impl Fixture {
 
     /// Runs the launcher in dry-run mode.
     fn run(&self, answer: Option<&str>, args: &[&str]) -> Output {
+        let mut command = self.command(answer, args, true);
+        command.output().unwrap()
+    }
+
+    /// Runs the launcher in dry-run mode without `DOPPEL_BASE_APP` (it must find the base app by itself; `HOME`
+    /// is the temp root, so `~/Applications` is `<root>/Applications`).
+    fn run_auto_base(&self, answer: Option<&str>) -> Output {
+        let mut command = self.command(answer, &[], false);
+        command.output().unwrap()
+    }
+
+    /// The launcher command with a clean environment (dry-run on).
+    fn command(&self, answer: Option<&str>, args: &[&str], base_env: bool) -> Command {
         let mut command = Command::new(&self.launcher);
         command
             .args(args)
             .env_clear()
+            .env("DOPPEL_TEST_NO_UI", "1")
             .env("HOME", &self.root)
             .env("PATH", "/nonexistent")
             .env("DOPPEL_HOME", &self.home)
-            .env("DOPPEL_BASE_APP", &self.base_app)
             .env("DOPPEL_DRY_RUN", "1");
+        if base_env {
+            command.env("DOPPEL_BASE_APP", &self.base_app);
+        }
         if let Some(answer) = answer {
             command.env("DOPPEL_DIALOG_ANSWER", answer);
         }
-        command.output().unwrap()
+        command
+    }
+
+    /// Copies the fake base app (an Info.plist only) to `<root>/<relative>`.
+    fn copy_base_to(&self, relative: &str) -> PathBuf {
+        let target = self.root.join(relative);
+        fs::create_dir_all(target.join("Contents")).unwrap();
+        fs::copy(
+            self.base_app.join("Contents/Info.plist"),
+            target.join("Contents/Info.plist"),
+        )
+        .unwrap();
+        target
     }
 
     fn exec_line(&self, extra_args: &str) -> String {
@@ -237,6 +275,7 @@ fn d_update_spawns_the_cli_and_does_not_exec() {
     let mut command = Command::new(&fx.launcher);
     let out = command
         .env_clear()
+        .env("DOPPEL_TEST_NO_UI", "1")
         .env("PATH", "/nonexistent")
         .env("DOPPEL_HOME", &fx.home)
         .env("DOPPEL_BASE_APP", &fx.base_app)
@@ -456,6 +495,7 @@ fn real_exec_runs_claude_bin_with_flag_args_and_config_dir() {
     let out = Command::new(&fx.launcher)
         .arg("claude://x")
         .env_clear()
+        .env("DOPPEL_TEST_NO_UI", "1")
         .env("DOPPEL_HOME", &fx.home)
         .env("DOPPEL_BASE_APP", &fx.base_app)
         .output()
@@ -470,4 +510,249 @@ fn real_exec_runs_claude_bin_with_flag_args_and_config_dir() {
             fx.root.join(".claude-work").display()
         )
     );
+}
+
+// ---- review findings: Claude Code isolation without the store, base app lookup, endless update prompt ----
+
+#[test]
+fn k_unreadable_store_keeps_the_claude_code_isolation_from_the_plist() {
+    let fx = Fixture::new(&Scenario {
+        registered: false,
+        plist_data_dir: true,
+        plist_config_dir: Some(".claude-work"),
+        ..Scenario::default()
+    });
+    fs::remove_dir_all(&fx.home).unwrap();
+    let out = fx.run(Some("update"), &[]);
+    assert!(out.status.success());
+    assert_eq!(
+        lines(&out),
+        [
+            "decision=launch".to_owned(),
+            format!(
+                "env CLAUDE_CONFIG_DIR={}",
+                fx.root.join(".claude-work").display()
+            ),
+            fx.exec_line(""),
+        ]
+    );
+
+    // An unreadable (corrupt) store behaves the same.
+    let fx = Fixture::new(&Scenario {
+        plist_data_dir: true,
+        plist_config_dir: Some(".claude-work"),
+        ..Scenario::default()
+    });
+    fs::write(Store::in_dir(&fx.home).path(), "{ not json").unwrap();
+    let out = fx.run(Some("update"), &[]);
+    assert!(
+        lines(&out).iter().any(|l| l
+            == &format!(
+                "env CLAUDE_CONFIG_DIR={}",
+                fx.root.join(".claude-work").display()
+            )),
+        "{:?}",
+        lines(&out)
+    );
+}
+
+#[test]
+fn l_the_store_value_wins_over_the_plist_when_the_store_is_readable() {
+    // Store says a different folder: the store wins.
+    let fx = Fixture::new(&Scenario {
+        built_from: "7.2.0",
+        config_dir: Some(".claude-store"),
+        plist_config_dir: Some(".claude-plist"),
+        ..Scenario::default()
+    });
+    assert_eq!(
+        lines(&fx.run(None, &[])),
+        [
+            "decision=launch".to_owned(),
+            format!(
+                "env CLAUDE_CONFIG_DIR={}",
+                fx.root.join(".claude-store").display()
+            ),
+            fx.exec_line(""),
+        ]
+    );
+    // The user went back to the shared ~/.claude (edit only changes the store): no stale plist value.
+    let fx = Fixture::new(&Scenario {
+        built_from: "7.2.0",
+        config_dir: None,
+        plist_config_dir: Some(".claude-plist"),
+        ..Scenario::default()
+    });
+    assert_eq!(
+        lines(&fx.run(None, &[])),
+        ["decision=launch".to_owned(), fx.exec_line("")]
+    );
+}
+
+#[test]
+fn m_a_base_app_only_in_home_applications_is_found() {
+    // Versions far above anything installed on a developer machine, so that a stray real
+    // /Applications/Claude.app can never produce the same decision as the fake base app.
+    let fx = Fixture::new(&Scenario {
+        base_version: Some("99.0.0"),
+        built_from: "98.0.0",
+        ..Scenario::default()
+    });
+    fx.copy_base_to("Applications/Claude.app");
+    fs::remove_dir_all(&fx.base_app).unwrap();
+    let out = fx.run_auto_base(Some("later"));
+    assert_eq!(
+        lines(&out),
+        [
+            "decision=prompt-update".to_owned(),
+            "answer=later".to_owned(),
+            fx.exec_line("")
+        ]
+    );
+}
+
+#[test]
+fn n_the_resolved_base_app_path_of_the_settings_is_used() {
+    // Versions far above anything installed on a developer machine, so that a stray real
+    // /Applications/Claude.app can never produce the same decision as the fake base app.
+    let fx = Fixture::new(&Scenario {
+        base_version: Some("99.0.0"),
+        built_from: "98.0.0",
+        ..Scenario::default()
+    });
+    let resolved = fx.copy_base_to("elsewhere/Claude.app");
+    Store::in_dir(&fx.home)
+        .update_settings(|s| s.resolved_base_app_path = Some(resolved.clone()))
+        .unwrap();
+    let out = fx.run_auto_base(Some("later"));
+    assert_eq!(
+        lines(&out),
+        [
+            "decision=prompt-update".to_owned(),
+            "answer=later".to_owned(),
+            fx.exec_line("")
+        ]
+    );
+}
+
+#[test]
+fn o_the_base_app_lookup_order_is_env_then_explicit_setting_then_resolved() {
+    // The explicit setting (same version as the build: no prompt) beats the resolved path (newer: would prompt).
+    let fx = Fixture::new(&Scenario::default());
+    let explicit = fx.root.join("explicit/Claude.app");
+    fs::create_dir_all(explicit.join("Contents")).unwrap();
+    write_plist(
+        &explicit.join("Contents/Info.plist"),
+        &[("CFBundleShortVersionString", "7.1.0")],
+    );
+    let resolved = fx.copy_base_to("elsewhere/Claude.app");
+    Store::in_dir(&fx.home)
+        .update_settings(|s| {
+            s.base_app_path = Some(explicit.clone());
+            s.resolved_base_app_path = Some(resolved.clone());
+        })
+        .unwrap();
+    assert_eq!(
+        lines(&fx.run_auto_base(Some("later"))),
+        ["decision=launch".to_owned(), fx.exec_line("")]
+    );
+    // DOPPEL_BASE_APP (newer version) beats both.
+    assert_eq!(
+        lines(&fx.run(Some("later"), &[]))[0],
+        "decision=prompt-update"
+    );
+}
+
+#[test]
+fn p_an_instance_bundle_is_never_taken_as_the_base_app() {
+    // Versions far above anything installed on a developer machine, so that a stray real
+    // /Applications/Claude.app can never produce the same decision as the fake base app.
+    let fx = Fixture::new(&Scenario {
+        base_version: Some("99.0.0"),
+        built_from: "98.0.0",
+        ..Scenario::default()
+    });
+    // The resolved path points at an instance (it has DoppelInstanceId): skipped, the next candidate is used.
+    let bogus = fx.root.join("Work.app");
+    Store::in_dir(&fx.home)
+        .update_settings(|s| s.resolved_base_app_path = Some(bogus.clone()))
+        .unwrap();
+    fx.copy_base_to("Applications/Claude.app");
+    fs::remove_dir_all(&fx.base_app).unwrap();
+    let out = fx.run_auto_base(Some("later"));
+    assert_eq!(lines(&out)[0], "decision=prompt-update");
+}
+
+#[test]
+fn q_an_old_store_without_the_resolved_path_still_loads() {
+    let fx = Fixture::new(&Scenario::default());
+    let store = Store::in_dir(&fx.home);
+    // The store file is pretty-printed JSON with one key per line: dropping the line makes it an old file.
+    let text = fs::read_to_string(store.path()).unwrap();
+    let old: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.contains("resolved_base_app_path"))
+        .collect();
+    assert_eq!(old.len() + 1, text.lines().count(), "{text}");
+    fs::write(store.path(), old.join("\n")).unwrap();
+    assert_eq!(store.settings().unwrap().resolved_base_app_path, None);
+    let out = fx.run(Some("later"), &[]);
+    assert_eq!(lines(&out)[0], "decision=prompt-update");
+}
+
+#[test]
+fn r_skip_update_check_launches_without_prompting() {
+    let fx = Fixture::new(&Scenario::default());
+    let mut command = fx.command(Some("update"), &[], true);
+    let out = command
+        .env("DOPPEL_SKIP_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        lines(&out),
+        ["decision=skip-update-check".to_owned(), fx.exec_line("")]
+    );
+    // "0" and empty do not count.
+    for off in ["0", ""] {
+        let mut command = fx.command(Some("later"), &[], true);
+        let out = command
+            .env("DOPPEL_SKIP_UPDATE_CHECK", off)
+            .output()
+            .unwrap();
+        assert_eq!(lines(&out)[0], "decision=prompt-update", "value {off:?}");
+    }
+    // Nothing is recorded: the next normal launch asks again.
+    assert_eq!(
+        lines(&fx.run(Some("later"), &[]))[0],
+        "decision=prompt-update"
+    );
+}
+
+#[test]
+fn s_skip_update_check_is_not_forwarded_to_claude_bin() {
+    let fx = Fixture::new(&Scenario::default());
+    let report = fx.root.join("report.txt");
+    fs::write(
+        &fx.claude_bin,
+        format!(
+            "#!/bin/sh\nprintf 'skip=%s\\n' \"${{DOPPEL_SKIP_UPDATE_CHECK-unset}}\" > '{0}'\n",
+            report.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&fx.claude_bin, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // Real exec (no dry run): outdated instance, but the prompt is skipped and the variable stays behind.
+    let out = Command::new(&fx.launcher)
+        .env_clear()
+        .env("DOPPEL_TEST_NO_UI", "1")
+        .env("HOME", &fx.root)
+        .env("DOPPEL_HOME", &fx.home)
+        .env("DOPPEL_BASE_APP", &fx.base_app)
+        .env("DOPPEL_SKIP_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(fs::read_to_string(report).unwrap(), "skip=unset\n");
 }

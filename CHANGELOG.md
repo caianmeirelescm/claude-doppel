@@ -38,6 +38,15 @@ First public version (0.1.0), macOS only.
 - Documentation: README, contributing guide, security policy, architecture and porting notes, signing notes, issue
   and pull request templates.
 
+### Fixed
+
+- Rebuilding or editing an instance now builds in the folder where its app already lives (an app adopted in
+  `~/Applications` no longer gets a second copy in `/Applications`).
+- Changing only the badge of an instance no longer deletes its custom icon image.
+- The launcher keeps Claude Code isolated (`CLAUDE_CONFIG_DIR`) even when the store cannot be read.
+- Update checks find a Claude installed in `~/Applications` (the launcher uses the path found by the last build).
+- After a failed update the instance reopens without offering the same update again.
+
 ### Known limitations
 
 - Cowork inside instances has not been verified end to end.

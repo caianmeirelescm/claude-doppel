@@ -541,6 +541,7 @@ fn the_launcher_contract_rebuild_launch_flow_runs_without_opening_an_app() {
         .env("HOME", std::env::var_os("HOME").unwrap())
         .env("DOPPEL_HOME", &env.home)
         .env("DOPPEL_DRY_RUN", "1")
+        .env("DOPPEL_TEST_NO_UI", "1")
         .env("DOPPEL_DIALOG_ANSWER", "update")
         .env("DOPPEL_CLI", DOPPEL)
         .stdin(Stdio::null())
@@ -790,6 +791,40 @@ fn a_missing_base_app_exits_with_code_3_and_the_download_message() {
         doctor.stdout.contains("https://claude.ai/download"),
         "{}",
         doctor.stdout
+    );
+}
+
+#[test]
+fn a_failed_update_reopens_the_old_instance_with_the_update_prompt_bypassed() {
+    let env = Env::bare();
+    // No base app, so the rebuild fails before building anything (no signing, no real app).
+    let missing = env.root.join("nowhere/Claude.app");
+    env.run(&[
+        "settings",
+        "set",
+        "base-app-path",
+        missing.to_str().unwrap(),
+    ])
+    .success();
+    let work = env.register("Work");
+    fs::create_dir_all(&work.app_path).unwrap();
+
+    let out = env.run(&["rebuild", "work", "--launch"]);
+    assert_eq!(out.code, 3, "{}\n{}", out.stdout, out.stderr);
+    assert!(
+        out.stdout.contains(&format!(
+            "dry-run: launch {} env DOPPEL_SKIP_UPDATE_CHECK=1",
+            work.app_path.display()
+        )),
+        "the old launcher must not offer the same update again: {}",
+        out.stdout
+    );
+
+    // Opening an instance normally (`doppel open`) does not bypass anything.
+    let open = env.run(&["open", "work"]).success();
+    assert_eq!(
+        open.stdout.trim(),
+        format!("dry-run: launch {}", work.app_path.display())
     );
 }
 

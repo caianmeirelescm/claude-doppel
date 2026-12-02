@@ -279,6 +279,13 @@ pub trait Platform: Send + Sync {
     /// Opens the instance.
     fn launch(&self, instance: &Instance) -> Result<()>;
 
+    /// Opens the instance and asks its launcher not to offer the update prompt for this one launch (the
+    /// environment variable `DOPPEL_SKIP_UPDATE_CHECK=1`). Used after an update the user accepted has failed, so
+    /// the same prompt does not come straight back. Backends that cannot pass an environment just open it.
+    fn launch_skipping_update_check(&self, instance: &Instance) -> Result<()> {
+        self.launch(instance)
+    }
+
     /// Lists the code-signing identities usable for [`SigningChoice::Identity`].
     fn signing_identities(&self) -> Result<Vec<SigningIdentity>>;
 

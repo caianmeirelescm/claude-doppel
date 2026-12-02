@@ -321,6 +321,10 @@ impl Platform for MacPlatform {
         process::open_app(&instance.app_path)
     }
 
+    fn launch_skipping_update_check(&self, instance: &Instance) -> Result<()> {
+        process::open_app_with_env(&instance.app_path, &[("DOPPEL_SKIP_UPDATE_CHECK", "1")])
+    }
+
     fn signing_identities(&self) -> Result<Vec<SigningIdentity>> {
         sign::list_identities_in(self.config.signing_keychain.as_deref())
     }

@@ -191,6 +191,42 @@ mod tests {
     }
 
     #[test]
+    fn a_store_written_before_the_resolved_base_path_still_loads() {
+        let env = Env::new();
+        let old = r#"{
+            "schema_version": 1,
+            "settings": {
+                "base_app_path": null,
+                "signing": {"kind": "doppel_local"},
+                "max_instances": 4,
+                "default_update_check": true
+            },
+            "instances": []
+        }"#;
+        std::fs::create_dir_all(env.ctx.store.path().parent().unwrap()).unwrap();
+        std::fs::write(env.ctx.store.path(), old).unwrap();
+        let settings = env.ctx.store.settings().unwrap();
+        assert_eq!(settings.resolved_base_app_path, None);
+        assert_eq!(settings.max_instances, 4);
+        // Saving writes the new key and reads back.
+        env.ctx
+            .store
+            .update_settings(|s| s.resolved_base_app_path = Some("/x/Claude.app".into()))
+            .unwrap();
+        let text = std::fs::read_to_string(env.ctx.store.path()).unwrap();
+        assert!(text.contains("resolved_base_app_path"), "{text}");
+        assert_eq!(
+            env.ctx
+                .store
+                .settings()
+                .unwrap()
+                .resolved_base_app_path
+                .as_deref(),
+            Some(std::path::Path::new("/x/Claude.app"))
+        );
+    }
+
+    #[test]
     fn the_json_form_is_stable() {
         let json = serde_json::to_value(view(&Settings::default())).unwrap();
         assert_eq!(
