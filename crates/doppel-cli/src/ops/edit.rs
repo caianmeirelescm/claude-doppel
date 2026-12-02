@@ -195,16 +195,22 @@ fn discard(home: &Path, copied: Option<&Path>) {
 /// Whether two paths are the same folder on disk (they can differ only by case on a case-insensitive volume).
 #[must_use]
 pub fn same_app(a: &Path, b: &Path) -> bool {
-    if a == b {
-        return true;
+    a == b || same_file(a, b)
+}
+
+/// Whether two existing paths point at the same file (same device and inode).
+#[cfg(unix)]
+fn same_file(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (std::fs::metadata(a), std::fs::metadata(b)) {
+        (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+        _ => false,
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if let (Ok(a), Ok(b)) = (std::fs::metadata(a), std::fs::metadata(b)) {
-            return a.dev() == b.dev() && a.ino() == b.ino();
-        }
-    }
+}
+
+/// Without inodes, only equal paths count as the same app.
+#[cfg(not(unix))]
+fn same_file(_a: &Path, _b: &Path) -> bool {
     false
 }
 

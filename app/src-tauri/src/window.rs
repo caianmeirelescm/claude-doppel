@@ -5,7 +5,7 @@
 //! opaque surface. Other platforms, and a macOS where the material cannot be applied, keep a fully opaque page:
 //! the frontend asks [`window_vibrancy`] and only switches the transparent sidebar on when it answers `true`.
 
-use tauri::{App, Manager, State};
+use tauri::{App, State};
 
 /// Whether the window material is active. Managed state, read by [`window_vibrancy`].
 #[derive(Debug, Clone, Copy)]
@@ -14,6 +14,7 @@ pub struct Vibrancy(pub bool);
 /// Applies the window material to the main window. Never fails: `Vibrancy(false)` means "not available".
 #[cfg(target_os = "macos")]
 pub fn apply(app: &App) -> Vibrancy {
+    use tauri::Manager;
     use window_vibrancy::{NSVisualEffectMaterial, NSVisualEffectState, apply_vibrancy};
 
     let Some(window) = app.get_webview_window("main") else {
