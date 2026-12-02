@@ -109,6 +109,43 @@ pub enum Error {
     #[error("an instance with data directory {0} already exists")]
     DuplicateDataDir(PathBuf),
 
+    /// The data directory is inside another registered profile's folder, or holds one: deleting the outer folder
+    /// with its data would trash the inner profile.
+    #[error(
+        "the data directory {data_dir} overlaps {other} (one is inside the other); every instance needs its own, separate folder"
+    )]
+    OverlappingDataDir {
+        /// The folder that was about to be registered.
+        data_dir: PathBuf,
+        /// The registered folder it overlaps.
+        other: PathBuf,
+    },
+
+    /// The slug, bundle id or data directory belongs to a deleted instance whose data was kept.
+    #[error(
+        "the {what} {value} belongs to a deleted instance whose data was kept (id {id}); restore it with `doppel restore {id}`, or drop its record with `doppel forget {id}`, first"
+    )]
+    KeptConflict {
+        /// What clashes: `slug`, `bundle id` or `data directory`.
+        what: &'static str,
+        /// The clashing value.
+        value: String,
+        /// The id of the kept profile.
+        id: Uuid,
+    },
+
+    /// A name or slug matches more than one kept profile.
+    #[error(
+        "{key:?} matches more than one deleted instance ({}); use the id of the one you mean (see `doppel list --kept`)",
+        .ids.iter().map(Uuid::to_string).collect::<Vec<_>>().join(", ")
+    )]
+    AmbiguousKept {
+        /// What was asked for.
+        key: String,
+        /// The ids of the kept profiles that match.
+        ids: Vec<Uuid>,
+    },
+
     /// The configured maximum number of instances is reached.
     #[error("the maximum number of instances ({max}) is reached")]
     MaxInstancesReached {

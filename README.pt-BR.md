@@ -196,7 +196,10 @@ configuração que controla a verificação fica fora do bundle do app, então d
   de volta com o mesmo bundle id e a mesma pasta de dados, então você continua com o login ativo e o macOS mantém as
   permissões de privacidade. (Criar uma instância nova com o mesmo nome não reaproveita esses dados: ela ganha uma
   pasta nova, como `Claude-work-2`.) **Forget** remove uma entrada dessa lista sem tocar na pasta de dados, que
-  continua no disco. Se a pasta de dados sumiu, a entrada só pode ser esquecida.
+  continua no disco. Se a pasta de dados sumiu ou não está disponível (um volume desmontado), a entrada só pode ser
+  esquecida. Se duas entradas puderem ser confundidas, o `doppel restore` e o `doppel forget` pedem o id mostrado
+  por `doppel list --kept`. O Delete só move um app para a Lixeira quando ele é da própria instância: um app que foi
+  movido e substituído por outro é deixado em paz, com um aviso.
 - **Import an existing copy** (em Settings ou no menu ao lado de **New instance**) assume uma cópia feita à mão do
   Claude (um `Claude.app` com um script wrapper e a própria pasta de dados), mantém o login e os dados dela e faz
   o rebuild com o launcher do Doppel. É o mesmo que `doppel adopt`.
@@ -234,7 +237,7 @@ Commands:
 | `doppel edit <INSTANCE> [options]` | Renomeia ou troca o ícone de uma instância, liga ou desliga a verificação de atualização e define a pasta do Claude Code dela. |
 | `doppel rebuild <INSTANCE> \| --all \| --outdated` | Faz o rebuild a partir do Claude instalado. `--launch` espera a instância fechar, faz o rebuild e a abre de novo. |
 | `doppel delete <INSTANCE> [--keep-data] [-y]` | Move o app (e, sem `--keep-data`, os dados) para a Lixeira. Pergunta antes, a menos que use `-y`. |
-| `doppel restore <DELETED> [--name <NAME>]` | Traz de volta uma instância excluída (id, slug ou nome) com o mesmo bundle id e a mesma pasta de dados, e faz o build. `--name` escolhe outro nome se o antigo estiver em uso. |
+| `doppel restore <DELETED> [--name <NAME>]` | Traz de volta uma instância excluída (id, slug ou nome; use o id quando o nome for ambíguo) com o mesmo bundle id e a mesma pasta de dados, e faz o build. `--name` escolhe outro nome se o antigo estiver em uso. |
 | `doppel forget <DELETED>` | Remove o registro de uma instância excluída. A pasta de dados não é tocada e continua no disco. |
 | `doppel adopt <APP> [--name <NAME>]` | Importa uma cópia do Claude feita à mão e faz o rebuild dela com o launcher. |
 | `doppel open <INSTANCE>` / `doppel quit <INSTANCE>` | Abre ou fecha uma instância. |

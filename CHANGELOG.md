@@ -58,6 +58,21 @@ First public version (0.1.0), macOS only.
   build and its store update run under one lock.
 - Rebuilding or editing an instance now builds in the folder where its app already lives (an app adopted in
   `~/Applications` no longer gets a second copy in `/Applications`).
+- Deleting an instance, and the clean-up after a rename, move an app to the Trash only when it is the instance's own
+  (its `DoppelInstanceId`): if the app was moved and another instance or a hand-made copy now sits at the registered
+  path, it is left alone with a warning. The hand-made copy that an adoption under a new name replaces is removed
+  by its own explicit rule (exactly the selected copy, still the same folder).
+- A rebuild that waited for the instance to quit (or for another process) re-reads the instance under the lock: if
+  it was deleted meanwhile nothing is built, and if it changed the current entry is built, so a delete can no
+  longer be followed by an installed app that no store entry knows.
+- Two deleted instances that share a slug are both kept (records are told apart by id); `doppel restore` and
+  `doppel forget` accept the id and stop with "matches more than one" instead of picking one, and `doppel list
+  --kept` shows the ids. Importing a hand-made copy whose slug, bundle id or data folder belongs to a kept profile
+  is refused until that profile is restored or forgotten.
+- A kept profile whose data folder is a dangling link (an unmounted volume) or a plain file is no longer
+  "restored" without its data: it is refused, the record stays, and the app lists it as unavailable.
+- A data folder that lies inside another profile's folder, or holds one, is refused when importing a copy or
+  restoring a profile, and deleting an instance with its data is refused when that would trash another profile.
 - Changing only the badge of an instance no longer deletes its custom icon image.
 - The launcher keeps Claude Code isolated (`CLAUDE_CONFIG_DIR`) even when the store cannot be read, and changing
   the Claude Code folder of an instance now rebuilds it (like the name and the icon), so the folder recorded in the

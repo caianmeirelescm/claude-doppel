@@ -279,6 +279,7 @@ fn cmd_delete(ctx: &Context, args: &DeleteArgs) -> Result<u8> {
         return Err(CliError::Cancelled);
     }
     let outcome = delete::delete(ctx, &args.instance, args.keep_data)?;
+    print_warnings(&outcome.warnings);
     println!(
         "Deleted {:?}{}.",
         outcome.instance.name,
@@ -291,7 +292,7 @@ fn cmd_delete(ctx: &Context, args: &DeleteArgs) -> Result<u8> {
     if outcome.kept_profile.is_some() {
         println!(
             "Bring it back with the same login and permissions: `doppel restore {}`.",
-            outcome.instance.slug
+            outcome.instance.id
         );
     }
     Ok(0)

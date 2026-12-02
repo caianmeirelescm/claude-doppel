@@ -468,6 +468,8 @@ export class AppStore {
           ? strings.toast.deletedKept(instance.name)
           : strings.toast.deleted(instance.name),
       );
+      if (result.warnings.length > 0)
+        this.toast("warn", strings.toast.withWarnings(result.warnings.length));
       await this.refreshLists();
       return true;
     } catch (e) {

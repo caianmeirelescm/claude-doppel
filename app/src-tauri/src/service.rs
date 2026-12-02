@@ -418,6 +418,7 @@ pub fn delete_instance(ctx: &Context, key: &str, keep_data: bool) -> ApiResult<D
     Ok(DeleteResult {
         data_kept: outcome.data_kept,
         restorable: outcome.kept_profile.is_some(),
+        warnings: outcome.warnings,
     })
 }
 

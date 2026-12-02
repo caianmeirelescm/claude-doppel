@@ -44,6 +44,12 @@ pub(crate) fn build_instance(
 
 /// Like [`build_instance`] for an adoption: `adoption_source` is the hand-made copy being adopted, the only
 /// other app (besides the instance's own previous build) the build may replace.
+///
+/// `instance` is only a snapshot taken before this call, which may have waited (for the lock, for the instance to
+/// quit). Once the lock is held the entry is read again and the build uses *that*: if the instance was deleted in
+/// the meantime nothing is built (a build from the stale snapshot would install an app no store entry knows), and
+/// if it changed (another edit or rebuild finished first) the store's current entry wins. An edit writes its
+/// changes to the store before it builds, so they are part of that entry.
 pub(crate) fn build_instance_from(
     ctx: &Context,
     platform: &dyn Platform,
@@ -56,6 +62,8 @@ pub(crate) fn build_instance_from(
     let base_path = base.path.clone();
     // Held until the store knows the result; dropped last.
     let _lock = platform.lock_instance(instance)?;
+    let current = current_entry(ctx, instance)?;
+    let instance = &current;
     let options = BuildOptions {
         base: Some(base),
         signing: settings.signing,
@@ -78,6 +86,28 @@ pub(crate) fn build_instance_from(
             .update_settings(|s| s.resolved_base_app_path = Some(base_path));
     }
     Ok((updated, outcome.warnings))
+}
+
+/// The store's entry for `snapshot`, read under the instance lock (see [`build_instance_from`]).
+fn current_entry(ctx: &Context, snapshot: &Instance) -> Result<Instance> {
+    let Some(current) = ctx.store.get(snapshot.id)? else {
+        return Err(CliError::invalid(format!(
+            "{:?} was deleted while it waited to be built; nothing was built",
+            snapshot.name
+        )));
+    };
+    // The backend was made for the folder the app lived in; another folder means a move happened meanwhile.
+    let folder = |path: &Path| path.parent().map(Path::to_path_buf);
+    if let (Some(before), Some(now)) = (folder(&snapshot.app_path), folder(&current.app_path)) {
+        if !doppel_core::paths::same_dir(&before, &now) {
+            return Err(CliError::invalid(format!(
+                "{:?} was moved to {} while it waited to be built; nothing was built, try again",
+                current.name,
+                now.display()
+            )));
+        }
+    }
+    Ok(current)
 }
 
 /// Expands a leading `~` and makes the path absolute (without touching the disk).
@@ -112,6 +142,15 @@ pub(crate) mod testing {
 
     use crate::context::{Context, PlatformFactory};
 
+    /// A closure the test wants run at a given moment.
+    pub struct Hook(pub Box<dyn FnOnce() + Send>);
+
+    impl std::fmt::Debug for Hook {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("Hook")
+        }
+    }
+
     /// What the fake backend did, in order.
     #[derive(Debug, Default)]
     pub struct Log {
@@ -129,6 +168,11 @@ pub(crate) mod testing {
         pub builds_lock_held: Vec<bool>,
         /// Reads the store when a lock is released.
         pub probe: Option<Store>,
+        /// Runs once, the next time the running state is polled (a stand-in for another process that does
+        /// something while a rebuild waits for the instance to quit).
+        pub on_poll: Option<Hook>,
+        /// What the next deletes report as warnings (an app at the registered path that was not the instance's).
+        pub delete_warnings: Vec<String>,
     }
 
     /// The fake per-instance lock: it only exists once per instance, like the real one.
@@ -225,16 +269,29 @@ pub(crate) mod testing {
                 name: instance.name.clone(),
             }))
         }
-        fn delete(&self, instance: &Instance, keep_data: bool) -> CoreResult<()> {
+        fn delete(&self, instance: &Instance, keep_data: bool) -> CoreResult<Vec<String>> {
             self.log
                 .lock()
                 .unwrap()
                 .events
                 .push(format!("delete {} keep_data={keep_data}", instance.name));
             let _ = fs::remove_dir_all(&instance.app_path);
+            Ok(self.log.lock().unwrap().delete_warnings.clone())
+        }
+        fn remove_adoption_source(&self, source: &Path, bundle_id: &str) -> CoreResult<()> {
+            self.log
+                .lock()
+                .unwrap()
+                .events
+                .push(format!("remove adoption source {bundle_id}"));
+            let _ = fs::remove_dir_all(source);
             Ok(())
         }
         fn is_running(&self, instance: &Instance) -> CoreResult<bool> {
+            let hook = self.log.lock().unwrap().on_poll.take();
+            if let Some(hook) = hook {
+                (hook.0)();
+            }
             let mut log = self.log.lock().unwrap();
             if log.running_polls > 0 {
                 log.running_polls -= 1;
@@ -427,6 +484,73 @@ mod tests {
         assert!(err.contains("already being built"), "{err}");
         drop(held);
         build_instance(&env.ctx, env.ctx.platform(), &work, &mut |_| {}).unwrap();
+    }
+
+    fn made(env: &Env, name: &str) -> Instance {
+        use super::create::{CreateRequest, create};
+        let request = CreateRequest {
+            name: name.to_owned(),
+            icon: doppel_core::IconSpec::default(),
+            update_check: None,
+            claude_config_dir: None,
+            launch: false,
+        };
+        create(&env.ctx, request, &mut |_| {}).unwrap().instance
+    }
+
+    #[test]
+    fn a_build_after_a_delete_builds_nothing() {
+        let env = Env::new();
+        let snapshot = made(&env, "Work");
+        // Another process deleted it after this one had loaded the instance and before it took the lock.
+        super::delete::delete(&env.ctx, "work", false).unwrap();
+        env.log.lock().unwrap().events.clear();
+
+        let err = build_instance(&env.ctx, env.ctx.platform(), &snapshot, &mut |_| {})
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("was deleted"), "{err}");
+        assert!(
+            !env.events().iter().any(|e| e.starts_with("build")),
+            "{:?}",
+            env.events()
+        );
+        assert!(!snapshot.app_path.exists(), "no app was installed");
+        assert!(env.ctx.store.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_build_uses_the_entry_the_store_holds_once_the_lock_is_taken() {
+        let env = Env::new();
+        let snapshot = made(&env, "Work");
+        // Meanwhile another edit changed the name and the config folder.
+        let elsewhere = env.dir.path().join("cfg");
+        env.ctx
+            .store
+            .update(snapshot.id, |i| {
+                i.name = "Office".to_owned();
+                i.claude_config_dir = Some(elsewhere.clone());
+                Ok(())
+            })
+            .unwrap();
+        let (built, _) =
+            build_instance(&env.ctx, env.ctx.platform(), &snapshot, &mut |_| {}).unwrap();
+        assert_eq!(built.name, "Office");
+        assert_eq!(env.events().last().unwrap(), "build Office");
+        assert_eq!(built.app_path, env.ctx.apps_dir.join("Office.app"));
+    }
+
+    #[test]
+    fn a_build_of_an_instance_that_moved_to_another_folder_is_refused() {
+        let env = Env::new();
+        let snapshot = made(&env, "Work");
+        env.move_app_elsewhere(&snapshot);
+        env.log.lock().unwrap().events.clear();
+        let err = build_instance(&env.ctx, env.ctx.platform(), &snapshot, &mut |_| {})
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("was moved"), "{err}");
+        assert!(env.events().is_empty(), "{:?}", env.events());
     }
 
     #[test]

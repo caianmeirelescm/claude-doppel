@@ -880,10 +880,8 @@ class MockBackend {
     if (current.running)
       throw err("running", `${current.name} is running. Close it first.`);
     this.instances = this.instances.filter((i) => i.id !== current.id);
-    if (!keepData) return { data_kept: false, restorable: false };
-    this.kept = this.kept.filter(
-      (k) => k.id !== current.id && k.slug !== current.slug,
-    );
+    if (!keepData) return { data_kept: false, restorable: false, warnings: [] };
+    this.kept = this.kept.filter((k) => k.id !== current.id);
     this.kept.push({
       id: current.id,
       name: current.name,
@@ -896,7 +894,7 @@ class MockBackend {
       update_check: current.update_check,
       deleted_at: new Date().toISOString(),
     });
-    return { data_kept: true, restorable: true };
+    return { data_kept: true, restorable: true, warnings: [] };
   }
 
   /** Test/demo control: a deleted instance whose data was kept (the folder can be marked as gone). */

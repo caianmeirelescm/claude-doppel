@@ -96,10 +96,16 @@ pub fn kept(entries: &[KeptEntry]) -> String {
                     e.data_dir.display()
                 )
             };
-            vec![e.name.clone(), e.slug.clone(), e.deleted_at.clone(), data]
+            vec![
+                e.name.clone(),
+                e.slug.clone(),
+                e.id.clone(),
+                e.deleted_at.clone(),
+                data,
+            ]
         })
         .collect();
-    table(&["NAME", "SLUG", "DELETED", "DATA FOLDER"], &rows)
+    table(&["NAME", "SLUG", "ID", "DELETED", "DATA FOLDER"], &rows)
 }
 
 fn marker(status: CheckStatus) -> &'static str {

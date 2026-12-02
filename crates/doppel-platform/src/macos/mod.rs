@@ -306,32 +306,67 @@ impl Platform for MacPlatform {
         Ok(Box::new(lock::acquire(&self.lock_dir_path()?, instance)?))
     }
 
-    fn delete(&self, instance: &Instance, keep_data: bool) -> Result<()> {
+    fn delete(&self, instance: &Instance, keep_data: bool) -> Result<Vec<String>> {
         let app = &instance.app_path;
-        if process::is_app_running(app)? {
-            return Err(Error::InstanceRunning(instance.name.clone()));
-        }
+        let mut warnings = Vec::new();
         // Check everything before moving anything, so a refusal never leaves a half-deleted instance.
         if !keep_data {
             guard::check_data_dir(&instance.data_dir, self.config.home.as_deref())?;
         }
-        let app_exists = app.symlink_metadata().is_ok();
-        if app_exists {
-            let replaceable = bundle::read_info(app)
-                .map(|dict| bundle::is_claude_instance(&dict))
-                .unwrap_or(false);
-            if !replaceable {
-                return Err(Error::Platform(format!(
-                    "{} is not a Claude instance; refusing to delete it",
-                    app.display()
-                )));
-            }
+        // The registered path only proves where the app used to be. What sits there now is trashed only when it
+        // is the app built for this very instance; anything else (another instance, a hand-made copy, a file)
+        // belongs to someone else and stays, and the user is told.
+        let own_app = if app.symlink_metadata().is_err() {
+            false
+        } else if bundle::is_built_for(app, &instance.id.to_string()) {
+            true
+        } else {
+            warnings.push(format!(
+                "{} is not the app of {:?} (it was moved or replaced), so it was left in place",
+                app.display(),
+                instance.name
+            ));
+            false
+        };
+        if own_app && process::is_app_running(app)? {
+            return Err(Error::InstanceRunning(instance.name.clone()));
+        }
+        if own_app {
             self.trasher.trash(app)?;
         }
         if !keep_data && instance.data_dir.symlink_metadata().is_ok() {
             self.trasher.trash(&instance.data_dir)?;
         }
-        Ok(())
+        Ok(warnings)
+    }
+
+    fn remove_adoption_source(&self, source: &Path, bundle_id: &str) -> Result<()> {
+        if source.symlink_metadata().is_err() {
+            return Ok(());
+        }
+        let is_link = source
+            .symlink_metadata()
+            .is_ok_and(|meta| meta.file_type().is_symlink());
+        let selected_copy = !is_link
+            && bundle::read_info(source).is_ok_and(|dict| {
+                bundle::is_claude_instance(&dict)
+                    && !dict.contains_key(bundle::KEY_INSTANCE_ID)
+                    && bundle::string(&dict, bundle::KEY_BUNDLE_ID)
+                        .is_some_and(|id| id.eq_ignore_ascii_case(bundle_id))
+            });
+        if !selected_copy {
+            return Err(Error::Platform(format!(
+                "{} is not the hand-made copy that was adopted; it was left in place",
+                source.display()
+            )));
+        }
+        if process::is_app_running(source)? {
+            return Err(Error::Platform(format!(
+                "{} is running; quit it, then move it to the Trash yourself",
+                source.display()
+            )));
+        }
+        self.trasher.trash(source)
     }
 
     fn is_running(&self, instance: &Instance) -> Result<bool> {
@@ -426,6 +461,166 @@ mod tests {
         let platform = MacPlatform::new().launcher_path("/definitely/not/here/doppel-launcher");
         let err = platform.launcher_binary().unwrap_err();
         assert!(err.to_string().contains("doppel-launcher"), "{err}");
+    }
+
+    /// A platform that trashes into `<dir>/trash`, with `<dir>/home` as the home folder (nothing real is touched).
+    fn trashing_platform(dir: &Path) -> MacPlatform {
+        MacPlatform::new()
+            .home(dir.join("home"))
+            .trasher(Arc::new(MoveToDir(dir.join("trash"))))
+    }
+
+    /// An app folder with this bundle id and, optionally, a `DoppelInstanceId`.
+    fn fake_app(dir: &Path, file: &str, bundle_id: &str, instance_id: Option<&str>) -> PathBuf {
+        let app = dir.join(file);
+        std::fs::create_dir_all(app.join("Contents")).unwrap();
+        let mut dict = plist::Dictionary::new();
+        dict.insert("CFBundleIdentifier".into(), bundle_id.into());
+        if let Some(id) = instance_id {
+            dict.insert(bundle::KEY_INSTANCE_ID.into(), id.into());
+        }
+        bundle::write_info(&app, dict).unwrap();
+        app
+    }
+
+    fn registered(dir: &Path, name: &str, app_path: &Path) -> Instance {
+        use doppel_core::{IconSpec, NewInstance, Placement, Store};
+        Store::in_dir(dir.join("store"))
+            .add(NewInstance {
+                name: name.to_owned(),
+                icon: IconSpec::default(),
+                update_check: None,
+                claude_config_dir: None,
+                placement: Placement::Derived {
+                    app_path: app_path.to_path_buf(),
+                    data_root: dir.join("data"),
+                },
+            })
+            .unwrap()
+    }
+
+    fn trashed(dir: &Path) -> Vec<String> {
+        std::fs::read_dir(dir.join("trash"))
+            .map(|entries| {
+                entries
+                    .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn deleting_trashes_the_instances_own_app_and_data() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let me = registered(dir, "Work", &dir.join("Work.app"));
+        fake_app(
+            dir,
+            "Work.app",
+            &me.bundle_id,
+            Some(&me.id.to_string().to_uppercase()),
+        );
+        std::fs::create_dir_all(&me.data_dir).unwrap();
+
+        let warnings = trashing_platform(dir).delete(&me, false).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(!dir.join("Work.app").exists());
+        assert!(!me.data_dir.exists());
+        assert_eq!(trashed(dir).len(), 2, "{:?}", trashed(dir));
+    }
+
+    #[test]
+    fn deleting_never_trashes_an_app_that_is_not_the_instances_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let me = registered(dir, "Work", &dir.join("Work.app"));
+        std::fs::create_dir_all(&me.data_dir).unwrap();
+        let platform = trashing_platform(dir);
+
+        // The registered app was moved away, and something else sits at its path now.
+        let foreign: [(&str, Option<&str>); 3] = [
+            (
+                "another Doppel instance",
+                Some("00000000-0000-0000-0000-000000000000"),
+            ),
+            ("a hand-made copy", None),
+            ("a different app", None),
+        ];
+        for (what, other_id) in foreign {
+            let bundle_id = if what == "a different app" {
+                "com.example.other"
+            } else {
+                "com.anthropic.claudefordesktop.legacy"
+            };
+            let occupant = fake_app(dir, "Work.app", bundle_id, other_id);
+            let warnings = platform.delete(&me, true).unwrap();
+            assert!(occupant.is_dir(), "{what} was trashed");
+            assert!(trashed(dir).is_empty(), "{what}: {:?}", trashed(dir));
+            assert_eq!(warnings.len(), 1, "{what}: {warnings:?}");
+            assert!(warnings[0].contains("left in place"), "{warnings:?}");
+            std::fs::remove_dir_all(&occupant).unwrap();
+        }
+
+        // A plain file there is left alone too, and the data of the entry still goes when it was asked for.
+        std::fs::write(dir.join("Work.app"), "not an app").unwrap();
+        let warnings = platform.delete(&me, false).unwrap();
+        assert!(dir.join("Work.app").is_file());
+        assert_eq!(warnings.len(), 1);
+        assert!(!me.data_dir.exists(), "the entry's own data is removed");
+        assert_eq!(trashed(dir), ["Claude-work"]);
+    }
+
+    #[test]
+    fn a_missing_app_is_not_a_problem() {
+        let tmp = tempfile::tempdir().unwrap();
+        let me = registered(tmp.path(), "Work", &tmp.path().join("Work.app"));
+        let warnings = trashing_platform(tmp.path()).delete(&me, true).unwrap();
+        assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn the_adoption_source_is_trashed_only_when_it_is_the_selected_legacy_copy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let platform = trashing_platform(dir);
+        let legacy_id = "com.anthropic.claudefordesktop.legacy";
+        let legacy = fake_app(dir, "Legacy.app", legacy_id, None);
+
+        // Another copy, a Doppel-built app and an app of another family are refused.
+        let other_copy = fake_app(
+            dir,
+            "Other.app",
+            "com.anthropic.claudefordesktop.other",
+            None,
+        );
+        let built = fake_app(
+            dir,
+            "Built.app",
+            legacy_id,
+            Some("00000000-0000-0000-0000-000000000001"),
+        );
+        let stranger = fake_app(dir, "Stranger.app", "com.example.legacy", None);
+        for refused in [&other_copy, &built, &stranger] {
+            let err = platform
+                .remove_adoption_source(refused, legacy_id)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("not the hand-made copy"), "{err}");
+            assert!(refused.is_dir());
+        }
+        assert!(trashed(dir).is_empty());
+
+        // A link to the selected copy is not the selected copy.
+        let link = dir.join("Link.app");
+        std::os::unix::fs::symlink(&legacy, &link).unwrap();
+        assert!(platform.remove_adoption_source(&link, legacy_id).is_err());
+        assert!(legacy.is_dir());
+
+        platform.remove_adoption_source(&legacy, legacy_id).unwrap();
+        assert!(!legacy.exists());
+        assert_eq!(trashed(dir), ["Legacy.app"]);
+        // Gone already: nothing to do.
+        platform.remove_adoption_source(&legacy, legacy_id).unwrap();
     }
 
     #[test]

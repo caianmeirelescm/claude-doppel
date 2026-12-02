@@ -164,11 +164,13 @@ pub fn edit(
         Ok((built, mut warnings)) => {
             if !same_app(&old.app_path, &built.app_path) {
                 // The old app moves to the Trash only now that the new one is in place and verified.
-                if let Err(e) = platform.delete(&old, true) {
-                    warnings.push(format!(
+                // Only if it is still this instance's own app: the platform leaves anything else at that path alone.
+                match platform.delete(&old, true) {
+                    Ok(mut notes) => warnings.append(&mut notes),
+                    Err(e) => warnings.push(format!(
                         "the new app is ready, but the old one at {} could not be moved to the Trash: {e}",
                         old.app_path.display()
-                    ));
+                    )),
                 }
             }
             // The old managed image goes away only when the new icon no longer points at that same file (a
@@ -574,6 +576,29 @@ mod tests {
         assert!(matches!(second.instance.icon.kind, IconKind::Preset { .. }));
         assert!(!first_copy.exists(), "the old copy is cleaned up");
         assert!(png.exists(), "the user's file is never touched");
+    }
+
+    #[test]
+    fn a_rename_reports_when_the_old_app_was_not_the_instances_own_and_was_left_in_place() {
+        let env = Env::new();
+        made(&env, "Work");
+        env.log.lock().unwrap().delete_warnings = vec!["Work.app was left in place".to_owned()];
+        let outcome = edit(
+            &env.ctx,
+            "work",
+            EditRequest {
+                name: Some("Office".into()),
+                ..EditRequest::default()
+            },
+            &mut |_| {},
+        )
+        .unwrap();
+        assert!(outcome.rebuilt);
+        assert!(
+            outcome.warnings.iter().any(|w| w.contains("left in place")),
+            "{:?}",
+            outcome.warnings
+        );
     }
 
     #[test]

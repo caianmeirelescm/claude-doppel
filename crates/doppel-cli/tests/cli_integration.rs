@@ -797,7 +797,8 @@ fn delete_keeping_data_then_restore_brings_back_the_same_identity() {
         .run(&["delete", "restore-me", "--keep-data", "--yes"])
         .success();
     assert!(
-        out.stdout.contains("doppel restore restore-me"),
+        out.stdout
+            .contains(&format!("doppel restore {}", str_field(&before, "id"))),
         "{}",
         out.stdout
     );
@@ -880,6 +881,11 @@ fn list_kept_shows_deleted_instances_as_a_table_and_as_json() {
     let table = env.run(&["list", "--kept"]).success();
     assert!(table.stdout.contains("Work"), "{}", table.stdout);
     assert!(table.stdout.contains("DELETED"), "{}", table.stdout);
+    assert!(
+        table.stdout.contains(&work.id.to_string()),
+        "the table shows the ids: {}",
+        table.stdout
+    );
     assert!(
         table.stdout.contains("data folder missing"),
         "{}",
@@ -981,7 +987,9 @@ fn restore_refuses_a_missing_data_folder_unknown_profiles_and_a_missing_claude()
     let refused = env.run(&["restore", "work"]);
     assert_eq!(refused.code, 1);
     assert!(
-        refused.stderr.contains("doppel forget work"),
+        refused
+            .stderr
+            .contains(&format!("doppel forget {}", gone.id)),
         "{}",
         refused.stderr
     );

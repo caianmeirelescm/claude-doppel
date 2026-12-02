@@ -3,7 +3,7 @@
 //! `doppel-core` defines the contract; `doppel-platform` implements it (macOS today, Windows and Linux
 //! later). The CLI, the launcher and the app only talk to this trait.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -297,7 +297,22 @@ pub trait Platform: Send + Sync {
 
     /// Removes the instance app and, unless `keep_data` is true, its data directory. The caller holds
     /// [`Platform::lock_instance`].
-    fn delete(&self, instance: &Instance, keep_data: bool) -> Result<()>;
+    ///
+    /// Only an app that is this instance's own (built for its id) is removed. The registered path can hold
+    /// something else by now (the app was moved and another instance or a hand-made copy took its place): that
+    /// is left alone, and the returned warnings say so; the rest of the delete goes on. Returns those warnings.
+    fn delete(&self, instance: &Instance, keep_data: bool) -> Result<Vec<String>>;
+
+    /// Moves the hand-made copy `source` that an adoption replaced under a new name to the Trash. This is the one
+    /// removal that does not go by an instance id, because a legacy copy has none: the backend only accepts a
+    /// Claude-family copy with exactly this `bundle_id` that Doppel did not build, and the caller must have
+    /// checked that `source` is still the very folder the user selected. Not running and absent are handled by the
+    /// backend (absent is fine).
+    fn remove_adoption_source(&self, _source: &Path, _bundle_id: &str) -> Result<()> {
+        Err(crate::Error::Unsupported(
+            "adopting hand-made copies is only available on macOS".to_owned(),
+        ))
+    }
 
     /// Whether the instance is currently running.
     fn is_running(&self, instance: &Instance) -> Result<bool>;
@@ -401,8 +416,8 @@ mod tests {
                 warnings: Vec::new(),
             })
         }
-        fn delete(&self, _: &Instance, _: bool) -> Result<()> {
-            Ok(())
+        fn delete(&self, _: &Instance, _: bool) -> Result<Vec<String>> {
+            Ok(Vec::new())
         }
         fn is_running(&self, _: &Instance) -> Result<bool> {
             Ok(false)
