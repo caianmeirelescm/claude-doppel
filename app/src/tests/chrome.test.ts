@@ -45,3 +45,16 @@ describe("window chrome classes", () => {
     stop();
   });
 });
+
+describe("window drag region", () => {
+  it("lets the empty toolbar area drag the window", async () => {
+    const { renderApp, instancesScreen } = await import("./helpers");
+    renderApp();
+    const title = await instancesScreen();
+    const toolbar = title.closest("header.toolbar");
+    expect(toolbar).toHaveAttribute("data-tauri-drag-region");
+    expect(toolbar?.querySelector(".tools")).toHaveAttribute(
+      "data-tauri-drag-region",
+    );
+  });
+});

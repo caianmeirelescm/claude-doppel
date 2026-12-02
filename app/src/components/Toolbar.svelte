@@ -44,7 +44,7 @@
 
 <svelte:window onmousedown={closeOnOutside} />
 
-<header class="toolbar">
+<header class="toolbar" data-tauri-drag-region>
   <div class="title-block" data-tauri-drag-region>
     <div class="title-text" data-tauri-drag-region>
       <h1 data-tauri-drag-region>{strings.nav.instances}</h1>
@@ -56,7 +56,7 @@
       {t.counter(store.count, store.max)}
     </span>
   </div>
-  <div class="tools">
+  <div class="tools" data-tauri-drag-region>
     {#if store.outdated.length > 0}
       <button
         type="button"
