@@ -110,6 +110,19 @@ pub async fn edit_instance(
     .await
 }
 
+/// Adopts a hand-made copy of Claude and rebuilds it with the launcher (same events as `create_instance`).
+#[tauri::command]
+pub async fn adopt_instance(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> ApiResult<BuildResult> {
+    with_build_lock(state.inner(), move |ctx| {
+        service::adopt_instance(ctx, &TauriSink(app), &PathBuf::from(path))
+    })
+    .await
+}
+
 /// Rebuilds an instance from the installed Claude app; `launch` opens it afterwards.
 #[tauri::command]
 pub async fn rebuild_instance(

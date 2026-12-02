@@ -1,8 +1,395 @@
+/* Design tokens. Light by default, dark through prefers-color-scheme. Accent: warm terracotta (the Doppel icon). */
 :root {
-  font-family: system-ui, sans-serif;
+  --font:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI",
+    sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  --bg: #f4f2ee;
+  --surface: #ffffff;
+  --surface-2: #faf8f5;
+  --surface-hover: #f1eee9;
+  --border: rgba(40, 30, 20, 0.12);
+  --border-strong: rgba(40, 30, 20, 0.22);
+  --text: #1f1d1a;
+  --text-2: #6a655d;
+  --text-3: #8c867c;
+
+  --accent: #c9572f;
+  --accent-hover: #b54b27;
+  --accent-active: #a0411f;
+  --accent-contrast: #ffffff;
+  --accent-soft: #fbe8df;
+  --accent-text: #a8431f;
+
+  --danger: #c0392b;
+  --danger-soft: #fbe6e3;
+  --danger-text: #a52f22;
+  --ok: #2e7d4f;
+  --ok-soft: #e1f2e8;
+  --ok-text: #226a40;
+  --warn: #b0700c;
+  --warn-soft: #fbefd5;
+  --warn-text: #8a5707;
+  --info-soft: #e8eefb;
+  --info-text: #2a4fa0;
+
+  --radius: 10px;
+  --radius-sm: 7px;
+  --shadow-1:
+    0 1px 2px rgba(40, 25, 10, 0.06), 0 1px 1px rgba(40, 25, 10, 0.04);
+  --shadow-2:
+    0 6px 24px rgba(40, 25, 10, 0.12), 0 2px 6px rgba(40, 25, 10, 0.08);
+  --shadow-modal:
+    0 24px 60px rgba(30, 15, 5, 0.28), 0 4px 14px rgba(30, 15, 5, 0.14);
+  --overlay: rgba(30, 22, 15, 0.38);
+
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text);
+  background: var(--bg);
   color-scheme: light dark;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1a18;
+    --surface: #262421;
+    --surface-2: #2d2b28;
+    --surface-hover: #34312d;
+    --border: rgba(255, 245, 235, 0.12);
+    --border-strong: rgba(255, 245, 235, 0.24);
+    --text: #f3f0ea;
+    --text-2: #b0aaa0;
+    --text-3: #8a847a;
+
+    --accent: #dc6a42;
+    --accent-hover: #e67d57;
+    --accent-active: #ee8c68;
+    --accent-contrast: #1b0f09;
+    --accent-soft: #432719;
+    --accent-text: #f0a384;
+
+    --danger: #e5675a;
+    --danger-soft: #4a2420;
+    --danger-text: #f3a097;
+    --ok: #55b47c;
+    --ok-soft: #1f3a2b;
+    --ok-text: #86d1a5;
+    --warn: #e0a037;
+    --warn-soft: #43331a;
+    --warn-text: #efc374;
+    --info-soft: #1f2a46;
+    --info-text: #9db6ee;
+
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-2: 0 8px 28px rgba(0, 0, 0, 0.5);
+    --shadow-modal:
+      0 24px 60px rgba(0, 0, 0, 0.6), 0 4px 14px rgba(0, 0, 0, 0.4);
+    --overlay: rgba(0, 0, 0, 0.55);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
 }
 
 body {
   margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+h2 {
+  font-size: 15px;
+  font-weight: 650;
+}
+h3 {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+a {
+  color: var(--accent-text);
+  text-underline-offset: 2px;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.muted {
+  color: var(--text-2);
+}
+.small {
+  font-size: 12px;
+}
+.mono {
+  font-family: var(--mono);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+/* ---- buttons ---------------------------------------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-1);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+}
+.btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.btn:active:not(:disabled) {
+  background: var(--surface-2);
+}
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 600;
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.btn-primary:active:not(:disabled) {
+  background: var(--accent-active);
+}
+.btn-quiet {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  padding: 4px 8px;
+}
+.btn-quiet:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+  font-weight: 600;
+}
+.btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 88%, black);
+}
+.btn-lg {
+  min-height: 34px;
+  padding: 6px 16px;
+  font-size: 14px;
+}
+.btn-icon {
+  padding: 4px;
+  min-width: 28px;
+}
+
+/* ---- forms ------------------------------------------------------------------------------------ */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.field > label,
+.label {
+  font-weight: 600;
+}
+.hint {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.error-text {
+  color: var(--danger-text);
+  font-size: 12px;
+}
+
+.input,
+.select {
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+}
+.input::placeholder {
+  color: var(--text-3);
+}
+.input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.input:focus-visible,
+.select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+  border-color: var(--accent);
+}
+
+input[type="color"] {
+  width: 38px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+}
+
+/* ---- surfaces --------------------------------------------------------------------------------- */
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
+}
+
+.alert {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+}
+.alert svg {
+  flex: none;
+  margin-top: 1px;
+}
+.alert-error {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+}
+.alert-warn {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+  border-color: color-mix(in srgb, var(--warn) 30%, transparent);
+}
+.alert-info {
+  background: var(--info-soft);
+  color: var(--info-text);
+  border-color: color-mix(in srgb, var(--info-text) 25%, transparent);
+}
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  display: inline-block;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---- dialogs (used inside Modal.svelte by every dialog) -------------------------------------- */
+
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 8px 20px 16px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--border);
 }

@@ -12,7 +12,7 @@ use doppel_cli::inspect::{self, KEY_INSTANCE_ID, MAIN_BINARY, OFFICIAL_BUNDLE_ID
 use doppel_cli::ops::create::CreateRequest;
 use doppel_cli::ops::edit::{BadgeChange, ConfigDirChange as OpsConfigDirChange, EditRequest};
 use doppel_cli::ops::rebuild::{RebuildOptions, Selector};
-use doppel_cli::ops::{self, delete, doctor, edit, list, login, rebuild, settings};
+use doppel_cli::ops::{self, adopt, delete, doctor, edit, list, login, rebuild, settings};
 use doppel_cli::{CliError, Context};
 use doppel_core::{
     BuildStep, ColorPair, DEFAULT_MAX_INSTANCES, IconKind, IconSpec, Instance, Settings,
@@ -317,6 +317,28 @@ fn edit_inner(
         instance: instance_view(ctx, &outcome.instance.id.to_string())?,
         warnings: outcome.warnings,
         rebuilt: outcome.rebuilt,
+    })
+}
+
+/// Adopts a hand-made copy of Claude (`app`) and rebuilds it with the launcher, keeping its login and data.
+/// Events as for [`create_instance`], keyed by the path that was passed.
+pub fn adopt_instance(ctx: &Context, sink: &dyn EventSink, app: &Path) -> ApiResult<BuildResult> {
+    let key = app.display().to_string();
+    let result = adopt_inner(ctx, sink, &key, app);
+    report(sink, &key, Operation::Adopt, result)
+}
+
+fn adopt_inner(
+    ctx: &Context,
+    sink: &dyn EventSink,
+    key: &str,
+    app: &Path,
+) -> ApiResult<BuildResult> {
+    let outcome = adopt::adopt(ctx, app, None, &mut progress(sink, key))?;
+    Ok(BuildResult {
+        instance: instance_view(ctx, &outcome.instance.id.to_string())?,
+        warnings: outcome.warnings,
+        rebuilt: true,
     })
 }
 
@@ -1038,6 +1060,82 @@ mod tests {
         let (body, badge) = icon_change(&old, &wanted);
         assert!(matches!(body, Some(IconChoice::Image(_))));
         assert_eq!(badge, BadgeChange::Set("B".into()));
+    }
+
+    /// A hand-made copy of Claude: a wrapper script, `Claude-bin` and a bundle id below the official one.
+    fn legacy_copy(dir: &Path, file: &str, bundle_id: &str) -> PathBuf {
+        let app = dir.join(file);
+        write_plist(&app, &[("CFBundleIdentifier", bundle_id)]);
+        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        std::fs::write(
+            app.join("Contents/MacOS/Claude"),
+            "#!/bin/bash\nexec \"$(dirname \"$0\")/Claude-bin\" --user-data-dir=\"/data/Claude-Legacy\" \"$@\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            app.join("Contents/MacOS/Claude-bin"),
+            [0xCF, 0xFA, 0xED, 0xFE],
+        )
+        .unwrap();
+        app
+    }
+
+    #[test]
+    fn adopt_takes_over_a_copy_and_emits_progress_then_finished() {
+        let env = Env::new();
+        let app = legacy_copy(
+            &env.ctx().apps_dir,
+            "Claude Legacy.app",
+            "com.anthropic.claudefordesktop.legacytest",
+        );
+        let sink = Recorder::default();
+        let result = adopt_instance(&env.ctx(), &sink, &app).unwrap();
+        assert!(result.rebuilt);
+        assert_eq!(result.instance.entry.slug, "legacytest");
+        assert_eq!(result.instance.entry.name, "Claude Legacy");
+        assert_eq!(result.instance.entry.app_path, app);
+        assert_eq!(
+            result.instance.entry.data_dir,
+            Path::new("/data/Claude-Legacy")
+        );
+        assert_eq!(list_instances(&env.ctx()).unwrap().instances.len(), 1);
+        assert_eq!(sink.names().last(), Some(&"build-finished"));
+        let events = sink.0.lock().unwrap();
+        let payload = events.last().unwrap().payload();
+        assert_eq!(payload["operation"], "adopt");
+        assert_eq!(payload["instanceKey"], app.display().to_string());
+        assert_eq!(
+            events[0].payload()["instanceKey"],
+            app.display().to_string()
+        );
+    }
+
+    #[test]
+    fn adopt_reports_what_is_wrong_with_the_app() {
+        let env = Env::new();
+        let sink = Recorder::default();
+        let missing = env.dir.path().join("Nope.app");
+        let error = adopt_instance(&env.ctx(), &sink, &missing).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Invalid);
+        assert!(error.message.contains("not an app bundle"), "{error}");
+        assert_eq!(sink.names(), ["build-failed"]);
+        assert_eq!(sink.0.lock().unwrap()[0].payload()["operation"], "adopt");
+
+        // The official app is not a copy.
+        let error = adopt_instance(&env.ctx(), &Recorder::default(), &env.claude).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Invalid);
+        assert!(error.message.contains("official Claude app"), "{error}");
+        assert!(list_instances(&env.ctx()).unwrap().instances.is_empty());
+
+        // Without the official app there is nothing to rebuild from.
+        let none = Env::with_base(None);
+        let app = legacy_copy(
+            &none.ctx().apps_dir,
+            "Claude Legacy.app",
+            "com.anthropic.claudefordesktop.legacytest",
+        );
+        let error = adopt_instance(&none.ctx(), &Recorder::default(), &app).unwrap_err();
+        assert_eq!(error.code, ErrorCode::ClaudeMissing);
     }
 
     #[test]

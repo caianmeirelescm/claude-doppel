@@ -222,7 +222,8 @@ export type BuildStep =
   | "register"
   | "done";
 
-export type Operation = "create" | "edit" | "rebuild" | "rebuild_outdated";
+export type Operation =
+  "create" | "edit" | "rebuild" | "rebuild_outdated" | "adopt";
 
 /**
  * `build-progress`. The key is the one the command was called with: the requested name for
