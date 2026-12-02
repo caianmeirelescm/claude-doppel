@@ -133,7 +133,7 @@ Binário Rust pequeno (sem runtime pesado, abre em menos de 50 ms):
   - o launcher é um executável pequeno (o `doppel-launcher` compilado para Windows), dispensando o truque de `.vbs`. Os atalhos `.lnk` ganham ícone próprio (crate `ico`) e `AppUserModelID` distinto.
 
   Sem cópia e sem assinatura.
-- **Linux:** não há Claude Desktop oficial. Suportar builds da comunidade (AppImage/deb) com arquivos `.desktop` usando `--user-data-dir`, `StartupWMClass` distinto e ícone PNG. Também começa com spike.
+- **Linux:** (atualizado 2026-12-02) existe o Claude Desktop oficial para Linux em beta (`.deb` para Ubuntu 22.04+/Debian 12+, atualiza via apt, Cowork com QEMU/KVM). Estratégia `Shortcut` com arquivos `.desktop` chamando `claude-desktop --user-data-dir=...`, `StartupWMClass` distinto e ícone PNG. Começa com spike (Electron? pasta de dados? WM_CLASS? keyring compartilhado?). Detalhes em `docs/PORTING.md`.
 - O que é específico do macOS fica isolado em `doppel-platform/macos`. Core, CLI e UI são compartilhados. Documentar em `docs/PORTING.md`.
 
 ## Marcos

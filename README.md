@@ -325,7 +325,9 @@ More detail, with diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The in
 
 - **Windows:** instances as shortcuts that start the installed Claude with another data folder. The design and the
   known pitfalls are written down in [docs/PORTING.md](docs/PORTING.md).
-- **Linux:** support for community builds of Claude Desktop, with `.desktop` files. Needs a spike first.
+- **Linux:** support for the official [Claude Desktop for Linux (beta)](https://code.claude.com/docs/en/desktop-linux)
+  (`.deb`, Ubuntu/Debian), with one `.desktop` launcher per instance. Needs a spike first; see
+  [docs/PORTING.md](docs/PORTING.md#linux).
 - **Notarized releases:** signed with a Developer ID and notarized, so the first-launch warning goes away.
 - Per-instance isolation of Claude Code and Cowork settings as a more visible option.
 

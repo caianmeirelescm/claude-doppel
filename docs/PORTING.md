@@ -60,17 +60,45 @@ registers its native messaging host on Windows.
 
 ## Linux
 
-There is no official Claude Desktop for Linux, so a port can only support **community builds** (AppImage, `.deb`,
-and similar). It needs a spike first.
+Anthropic now ships an official **Claude Desktop for Linux (beta)**: see
+[Claude Desktop on Linux](https://code.claude.com/docs/en/desktop-linux). What that page states (checked 2026-12-02):
+
+- Debian-based distributions only: Ubuntu 22.04+ or Debian 12+, `amd64` or `arm64`, `libc6 >= 2.34`. Fedora/RHEL,
+  Arch and others are not supported (the page points them to the CLI).
+- A single `.deb` package, `claude-desktop`, installed from Anthropic's apt repository (the package adds the repository
+  itself unless `/etc/default/claude-desktop` sets `CLAUDE_DESKTOP_ADD_REPO="false"`). It starts with
+  `claude-desktop` or the "Claude" launcher entry.
+- **The app does not update itself:** updates come from apt. A `Shortcut` instance that starts the installed binary is
+  therefore always current, with no rebuild and no update check.
+- Sign-in is stored in the desktop keyring (GNOME Keyring or KDE Wallet); without an unlocked keyring the sign-in is
+  not saved.
+- Chat, Cowork and Claude Code are included. Cowork runs a QEMU/KVM VM and needs hardware virtualization, the `kvm`
+  group, `vhost_vsock` and the recommended QEMU/OVMF/virtiofsd packages. Computer use and dictation are not in the
+  beta.
+
+What the page does **not** say, and the spike must confirm on a real install:
+
+- that the app is Electron and honours `--user-data-dir` (the root-sandbox error it lists suggests Chromium);
+- where the user data lives (probably `~/.config/Claude`) and whether the Cowork VM image follows `--user-data-dir`
+  (it does on macOS, it does not on Windows);
+- the installed executable path, the `.desktop` file name and the window class (`WM_CLASS`), so each instance can get
+  its own `StartupWMClass`;
+- whether several instances share the keyring entry the way they share "Claude Safe Storage" on macOS;
+- whether linking the computer to a session works in a second profile. There is no code-signing team restriction on
+  Linux, so the macOS limitation (no hardware key for re-signed copies) may not apply.
+
+Planned design:
 
 - Strategy: `Shortcut`. Each instance is a `.desktop` file in `~/.local/share/applications/` whose `Exec` line starts
-  the installed build with `--user-data-dir=<data folder>`.
-- Use a distinct `StartupWMClass` per instance so the desktop groups and pins windows correctly, and a PNG icon in a
-  stable place (`~/.local/share/icons/`), rendered by `doppel-icons`.
-- Discover the base by the usual places (`PATH`, `/opt`, `~/Applications`, AppImage folders) and let the user point
-  to it with the `base_app_path` setting.
-- The data folder follows the XDG layout that `doppel-core` already uses (`$XDG_DATA_HOME` or `~/.local/share`).
-- No signing, no rebuild on update.
+  `claude-desktop --user-data-dir=<data folder>`, with a distinct `StartupWMClass` (if the window class can be set
+  per instance, for example with Chromium's `--class`) and a PNG icon in `~/.local/share/icons/`, rendered by
+  `doppel-icons`.
+- Discover the base by the `claude-desktop` package (`dpkg -L claude-desktop` / `PATH`), and let the user point to
+  another install with the `base_app_path` setting.
+- The welcome screen links to the Linux install page instead of `claude.ai/download`, and lists the Cowork
+  requirements when the app reports them missing.
+- No signing, no rebuild on update (apt updates the shared binary).
+- Community builds for other distributions can stay a best-effort fallback through `base_app_path`.
 
 ## How to add a backend
 
