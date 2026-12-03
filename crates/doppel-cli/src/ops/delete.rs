@@ -40,7 +40,7 @@ pub fn delete(ctx: &Context, key: &str, keep_data: bool) -> Result<DeleteOutcome
         refuse_to_trash_another_profile(ctx, &instance)?;
     }
     let warnings = ctx.platform().delete(&instance, keep_data)?;
-    let kept_profile = if keep_data && instance.data_dir.symlink_metadata().is_ok() {
+    let kept_profile = if keep_data && ctx.platform().data_locations(&instance).exists() {
         Some(ctx.store.remove_keeping_profile(instance.id)?.1)
     } else {
         ctx.store.remove(instance.id)?;

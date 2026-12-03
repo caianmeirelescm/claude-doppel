@@ -13,14 +13,20 @@ use windows::Win32::UI::Shell::{
 use windows::core::HSTRING;
 
 use super::package::Package;
+use super::process::switch;
 use super::shortcut::with_com;
 
 /// `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`. Claude attaches to a console it inherits, and Ctrl+C there would
 /// end it.
 const DETACHED: u32 = 0x0000_0008 | 0x0000_0200;
 
-/// Variables that must not reach Claude.
-const REMOVED_ENV: [&str; 2] = ["ELECTRON_RUN_AS_NODE", "NODE_OPTIONS"];
+/// Variables that must not reach Claude. The folder of Claude Code is the instance's own, or the default one.
+const REMOVED_ENV: [&str; 4] = [
+    "ELECTRON_RUN_AS_NODE",
+    "NODE_OPTIONS",
+    "CLAUDE_CONFIG_DIR",
+    "CLAUDE_USER_DATA_DIR",
+];
 
 /// How Claude is started.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,7 +47,7 @@ impl Start {
         let mut args = vec![own];
         let mut switches = true;
         for arg in extra {
-            switches &= arg != "--";
+            switches &= arg.to_string_lossy().trim() != "--";
             if !(switches && is_data_dir_switch(arg)) {
                 args.push(arg.clone());
             }
@@ -54,12 +60,7 @@ impl Start {
 }
 
 fn is_data_dir_switch(arg: &OsStr) -> bool {
-    let text = arg.to_string_lossy().to_ascii_lowercase();
-    let name = text.split('=').next().unwrap_or_default();
-    // Chromium takes `--x`, `-x` and `/x` as switches on Windows.
-    ["--", "-", "/"]
-        .iter()
-        .any(|prefix| name.strip_prefix(prefix) == Some("user-data-dir"))
+    switch(&arg.to_string_lossy()).is_some_and(|(name, _)| name == "user-data-dir")
 }
 
 fn command(program: &Path) -> Command {
@@ -186,6 +187,7 @@ mod tests {
             "--user-data-dir=y",
             "--USER-DATA-DIR",
             "/user-data-dir=z",
+            " --user-data-dir=v",
             "-user-data-dir=w",
         ];
         assert_eq!(args(&others), [own]);

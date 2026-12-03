@@ -272,6 +272,18 @@ impl WindowsPlatform {
         Ok(link)
     }
 
+    /// Whether there is a shortcut of `instance` at `target` to replace; one of somebody else is an error.
+    fn check_replaceable(target: &Path, instance: &Instance) -> Result<bool> {
+        if target.symlink_metadata().is_err() {
+            return Ok(false);
+        }
+        Self::own_link(target, instance).map(|_| true).map_err(|e| {
+            Error::Platform(format!(
+                "{e}; Doppel does not replace it. Move or delete that file and try again"
+            ))
+        })
+    }
+
     /// Copies the launcher to its place, unless the same one is already there. The old file may be running: it is
     /// renamed out of the way first.
     fn install_launcher(&self) -> Result<PathBuf> {
@@ -350,6 +362,15 @@ impl WindowsPlatform {
     }
 }
 
+/// `path` below `root`, without regard to case or to how either is written.
+fn relative_to(path: &Path, root: &Path) -> Option<PathBuf> {
+    let (path, root) = (resolve(path), resolve(root));
+    if !lowercase_parts(&path).starts_with(&lowercase_parts(&root)) {
+        return None;
+    }
+    Some(path.components().skip(root.components().count()).collect())
+}
+
 /// Launchers that were replaced while they ran, once they can go. Files of the last minute may be in use by another
 /// Doppel process.
 fn clean_old_launchers(dir: &Path) {
@@ -422,7 +443,7 @@ impl Platform for WindowsPlatform {
                 .join(family)
                 .join("LocalCache");
             roots.iter().find_map(|(root, name)| {
-                let path = cache.join(name).join(logical.strip_prefix(root).ok()?);
+                let path = cache.join(name).join(relative_to(&logical, root)?);
                 path.is_dir().then_some(path)
             })
         });
@@ -473,10 +494,7 @@ impl Platform for WindowsPlatform {
             Some(crate::lock::acquire(&self.lock_dir, instance)?)
         };
         let target = self.app_path_for(&self.dest_dir, &instance.name);
-        if target.symlink_metadata().is_ok() {
-            // A shortcut of somebody else is never replaced.
-            Self::own_link(&target, instance)?;
-        }
+        Self::check_replaceable(&target, instance)?;
 
         progress(BuildStep::Wrap);
         let launcher = self.install_launcher()?;
@@ -489,8 +507,15 @@ impl Platform for WindowsPlatform {
         let staged = self
             .dest_dir
             .join(format!(".doppel-{}.lnk", instance.id.simple()));
-        let placed = shortcut::write(&staged, &Link::of(instance, &launcher, &icon))
-            .and_then(|()| fs::rename(&staged, &target).map_err(|e| Error::io(&target, e)));
+        let placed =
+            shortcut::write(&staged, &Link::of(instance, &launcher, &icon)).and_then(|()| {
+                // Again: the steps above take a while.
+                if Self::check_replaceable(&target, instance)? {
+                    fs::rename(&staged, &target).map_err(|e| Error::io(&target, e))
+                } else {
+                    shortcut::place_new(&staged, &target)
+                }
+            });
         if let Err(e) = placed {
             let _ = fs::remove_file(&staged);
             return Err(e);
@@ -518,7 +543,7 @@ impl Platform for WindowsPlatform {
                 instance.name
             )));
         }
-        if !keep_data && instance.data_dir.symlink_metadata().is_ok() {
+        if !keep_data && self.data_locations(instance).exists() {
             // The data first: if it cannot go, the instance stays whole.
             self.check_recyclable(instance)?;
             self.recycler.recycle(&instance.data_dir)?;
@@ -543,7 +568,12 @@ impl Platform for WindowsPlatform {
     fn quit(&self, instance: &Instance, mode: QuitMode) -> Result<()> {
         process::quit(&self.processes(instance), mode, &instance.name, || {
             self.processes(instance)
-        })
+        })?;
+        // A process that cannot be read (an elevated one) is not listed, but holds the profile.
+        if self.is_running(instance)? {
+            return Err(process::cannot_quit(&instance.name));
+        }
+        Ok(())
     }
 
     fn is_official_running(&self, _base: &BaseApp) -> Result<bool> {

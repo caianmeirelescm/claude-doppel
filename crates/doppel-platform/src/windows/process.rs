@@ -36,19 +36,31 @@ pub(super) enum Profile {
     Dir(PathBuf),
 }
 
+/// The lowercase name and the value of a switch. Chromium takes `--x`, `-x` and `/x` on Windows, and ignores white
+/// space around an argument.
+pub(super) fn switch(arg: &str) -> Option<(String, &str)> {
+    let arg = arg.trim();
+    let body = ["--", "-", "/"].iter().find_map(|p| arg.strip_prefix(p))?;
+    let (name, value) = body.split_once('=').unwrap_or((body, ""));
+    Some((name.to_ascii_lowercase(), value))
+}
+
 /// The profile of a main process from its arguments (without the executable); `None` for a child process. Nothing
 /// after `--` is a switch, and the last `--user-data-dir` wins, as in Chromium.
 pub(super) fn profile_of(args: &[OsString]) -> Option<Profile> {
     let mut profile = Profile::Official;
     for arg in args {
         let text = arg.to_string_lossy();
+        let text = text.trim();
         if text == "--" {
             break;
         }
-        let (name, value) = text.split_once('=').unwrap_or((&text, ""));
-        match name.to_ascii_lowercase().as_str() {
-            "--type" => return None,
-            "--user-data-dir" if !value.is_empty() => profile = Profile::Dir(PathBuf::from(value)),
+        let Some((name, value)) = switch(text) else {
+            continue;
+        };
+        match name.as_str() {
+            "type" => return None,
+            "user-data-dir" if !value.is_empty() => profile = Profile::Dir(PathBuf::from(value)),
             _ => {}
         }
     }
@@ -62,18 +74,33 @@ pub(super) fn main_processes(root: Option<&Path>) -> Vec<(u32, Profile)> {
         .with_exe(UpdateKind::Always)
         .with_cmd(UpdateKind::Always);
     system.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+    let is_claude = |process: &sysinfo::Process| {
+        process.exe().is_some_and(|exe| {
+            is_claude_exe(exe)
+                && root.is_none_or(|root| exe.ancestors().any(|folder| same_dir(folder, root)))
+        })
+    };
     system
         .processes()
         .iter()
         .filter_map(|(pid, process)| {
-            let exe = process.exe()?;
-            let ours = is_claude_exe(exe)
-                && root.is_none_or(|root| exe.ancestors().any(|folder| same_dir(folder, root)));
-            // Without a command line (a process of another user) nothing is known about the profile.
-            if !ours || process.cmd().is_empty() {
+            // Without a command line (a process of another user) nothing is known about the profile. A child of
+            // Claude with no folder of its own (its executable run as Node, for example) is not one. The parent must be the older
+            // one: its id may have been taken by something else since.
+            let is_child = process
+                .parent()
+                .and_then(|parent| system.process(parent))
+                .is_some_and(|parent| {
+                    is_claude(parent) && parent.start_time() <= process.start_time()
+                });
+            if !is_claude(process) || process.cmd().is_empty() {
                 return None;
             }
-            Some((pid.as_u32(), profile_of(&process.cmd()[1..])?))
+            let profile = profile_of(&process.cmd()[1..])?;
+            if is_child && profile == Profile::Official {
+                return None;
+            }
+            Some((pid.as_u32(), profile))
         })
         .collect()
 }
@@ -87,11 +114,12 @@ pub(super) fn of_data_dir(root: Option<&Path>, data_dir: &Path) -> Vec<u32> {
         .collect()
 }
 
-/// Whether the lock of the profile is held: Chromium keeps `lockfile` open without sharing while it runs.
+/// Whether the lock of the profile is held: Chromium keeps `lockfile` open for writing, sharing at most reads, while
+/// it runs. Only a probe that asks to write is refused by that.
 pub(super) fn is_profile_locked(data_dir: &Path) -> bool {
     const SHARE_ALL: u32 = 7;
     OpenOptions::new()
-        .read(true)
+        .write(true)
         .share_mode(SHARE_ALL)
         .open(data_dir.join("lockfile"))
         .is_err_and(|e| e.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
@@ -147,6 +175,9 @@ pub(super) fn quit(
         .iter()
         .filter_map(|pid| Some((*pid, Process::open(*pid)?)))
         .collect();
+    if opened.len() < pids.len() && still_ours().iter().any(|pid| !is_open(&opened, *pid)) {
+        return Err(cannot_quit(name));
+    }
     // With the handles open the ids cannot be reused; only what is still a process of this profile is quit.
     let current = still_ours();
     let targets: Vec<RM_UNIQUE_PROCESS> = opened
@@ -177,7 +208,12 @@ pub(super) fn quit(
     Ok(())
 }
 
-fn cannot_quit(name: &str) -> Error {
+fn is_open(opened: &[(u32, Process)], pid: u32) -> bool {
+    opened.iter().any(|(open, _)| *open == pid)
+}
+
+/// The error for something that keeps running.
+pub(super) fn cannot_quit(name: &str) -> Error {
     Error::Platform(format!(
         "{name} did not quit. Quit it from its icon next to the clock (the system tray) and try again."
     ))
@@ -212,6 +248,8 @@ fn shut_down(targets: &[RM_UNIQUE_PROCESS], mode: QuitMode) -> Result<()> {
 mod tests {
     use super::*;
 
+    const FILE_SHARE_READ: u32 = 1;
+
     fn profile(args: &[&str]) -> Option<Profile> {
         profile_of(&args.iter().map(OsString::from).collect::<Vec<_>>())
     }
@@ -225,6 +263,7 @@ mod tests {
             profile(&["--user-data-dir=x", "--USER-DATA-DIR=y"]),
             dir("y")
         );
+        assert_eq!(profile(&[" /user-data-dir=x"]), dir("x"));
         assert_eq!(
             profile(&["--", "--user-data-dir=x"]),
             Some(Profile::Official)
@@ -241,15 +280,17 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         assert!(!is_profile_locked(tmp.path()), "no file");
         let path = tmp.path().join("lockfile");
-        let held = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .share_mode(0)
-            .open(&path)
-            .unwrap();
-        assert!(is_profile_locked(tmp.path()));
-        drop(held);
+        for share in [0, FILE_SHARE_READ] {
+            let held = OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(true)
+                .share_mode(share)
+                .open(&path)
+                .unwrap();
+            assert!(is_profile_locked(tmp.path()), "share {share}");
+            drop(held);
+        }
         assert!(!is_profile_locked(tmp.path()), "left behind by a crash");
     }
 

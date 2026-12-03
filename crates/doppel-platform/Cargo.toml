@@ -29,6 +29,7 @@ trash = "5.2.9"
 doppel-icons.workspace = true
 fs4 = "1.1.0"
 sysinfo = { version = "0.36.1", default-features = false, features = ["system"] }
+tempfile = "3.27.0"
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
     "Win32_Storage_EnhancedStorage",
@@ -44,6 +45,8 @@ windows = { version = "0.62.2", features = [
     "Win32_UI_Shell_Common",
     "Win32_UI_Shell_PropertiesSystem",
 ] }
+# `windows::core::implement` expands to paths of this crate.
+windows-core = "0.62.2"
 
 [dev-dependencies]
 tempfile = "3.27.0"

@@ -40,6 +40,8 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
 }
 
 fn open(id: Uuid, rest: &[OsString]) -> Result<(), String> {
+    // First: where Windows redirects AppData the store would look empty.
+    let platform = WindowsPlatform::new().map_err(|e| e.to_string())?;
     let store = Store::open().map_err(|e| e.to_string())?;
     let data = store.load().map_err(|e| e.to_string())?;
     let instance: &Instance = data
@@ -47,9 +49,7 @@ fn open(id: Uuid, rest: &[OsString]) -> Result<(), String> {
         .iter()
         .find(|i| i.id == id)
         .ok_or_else(|| strings::NOT_REGISTERED.to_owned())?;
-    let platform = WindowsPlatform::new()
-        .map_err(|e| e.to_string())?
-        .preferred_family(data.settings.base_package_family.clone());
+    let platform = platform.preferred_family(data.settings.base_package_family.clone());
     if is_on("DOPPEL_DRY_RUN") {
         let package = platform.package().map_err(|e| e.to_string())?;
         println!(

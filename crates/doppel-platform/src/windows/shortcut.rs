@@ -7,13 +7,15 @@ use std::thread;
 
 use doppel_core::{Error, Instance, Result};
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+use windows::Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW};
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantToStringAlloc};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoTaskMemFree, CoUninitialize, IPersistFile, STGM_READ,
 };
+use windows::Win32::System::Variant::VT_LPWSTR;
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
-use windows::Win32::UI::Shell::{IShellLinkW, SLGP_RAWPATH, ShellLink};
+use windows::Win32::UI::Shell::{IShellLinkW, SHStrDupW, SLGP_RAWPATH, ShellLink};
 use windows::core::{HSTRING, Interface};
 
 /// Argument that says which instance the launcher opens.
@@ -83,6 +85,19 @@ fn create() -> windows::core::Result<IShellLinkW> {
     unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }
 }
 
+/// A string as the shell's properties want it (`VT_LPWSTR`; `PROPVARIANT::from` makes a `VT_BSTR`).
+pub(super) fn text_value(text: &str) -> windows::core::Result<PROPVARIANT> {
+    let mut value = PROPVARIANT::default();
+    // SAFETY: the type and the member that goes with it are set together; the value frees the string when dropped.
+    unsafe {
+        let text = SHStrDupW(&HSTRING::from(text))?;
+        let inner = &mut *value.Anonymous.Anonymous;
+        inner.vt = VT_LPWSTR;
+        inner.Anonymous.pwszVal = text;
+    }
+    Ok(value)
+}
+
 fn failed(what: &str, path: &Path, e: &windows::core::Error) -> Error {
     Error::Platform(format!(
         "cannot {what} the shortcut {}: {e}",
@@ -104,16 +119,26 @@ pub(super) fn write(path: &Path, link: &Link) -> Result<()> {
                 shell.SetWorkingDirectory(&HSTRING::from(folder))?;
             }
             let store: IPropertyStore = shell.cast()?;
-            store.SetValue(
-                &PKEY_AppUserModel_ID,
-                &PROPVARIANT::from(link.app_id.as_str()),
-            )?;
+            store.SetValue(&PKEY_AppUserModel_ID, &text_value(&link.app_id)?)?;
             store.Commit()?;
             let file: IPersistFile = shell.cast()?;
             file.Save(&HSTRING::from(path), true)
         }
     })
     .map_err(|e| failed("write", path, &e))
+}
+
+/// Moves `from` to `to`, where nothing may be.
+pub(super) fn place_new(from: &Path, to: &Path) -> Result<()> {
+    // SAFETY: both strings outlive the call.
+    unsafe {
+        MoveFileExW(
+            &HSTRING::from(from),
+            &HSTRING::from(to),
+            MOVEFILE_WRITE_THROUGH,
+        )
+    }
+    .map_err(|e| failed("place", to, &e))
 }
 
 /// Reads the shortcut at `path` without resolving (or changing) it.
@@ -204,6 +229,10 @@ mod tests {
         let path = tmp.path().join("x.lnk");
         std::fs::write(&path, "no").unwrap();
         assert!(read(&path).is_err());
+        let other = tmp.path().join("y.lnk");
+        std::fs::write(&other, "other").unwrap();
+        assert!(place_new(&other, &path).is_err(), "taken");
+        assert_eq!(std::fs::read(&path).unwrap(), b"no");
         assert!(read(&tmp.path().join("none.lnk")).is_err());
     }
 }

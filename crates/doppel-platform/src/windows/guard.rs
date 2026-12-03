@@ -2,7 +2,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use doppel_core::paths::{lowercase_parts, resolve, same_dir, same_file};
+use doppel_core::paths::{lowercase_parts, overlaps, resolve, same_dir, same_file};
 use doppel_core::{Error, Result};
 
 use super::package::FAMILIES;
@@ -59,11 +59,21 @@ pub(super) fn check_data_dir(data_dir: &Path, roots: &Roots) -> Result<()> {
     if official.iter().any(|folder| inside(data_dir, folder)) {
         return refuse("it belongs to the official Claude app");
     }
+    if official.iter().any(|folder| inside(folder, data_dir)) {
+        return refuse("it contains the folders of the official Claude app");
+    }
+    let doppel = [local.join("Doppel"), roaming.join("Doppel")];
+    if doppel.iter().any(|folder| overlaps(data_dir, folder)) {
+        return refuse("it holds the files of Doppel itself");
+    }
     let system = [
         local.join("Claude-Data"),
         local.join("Packages"),
         local.clone(),
         roaming.clone(),
+        roots.home.join("Documents"),
+        roots.home.join("Desktop"),
+        roots.home.join("Downloads"),
     ];
     if system.iter().any(|folder| same_dir(data_dir, folder)) {
         return refuse("it is a system folder");
@@ -112,6 +122,10 @@ mod tests {
             local.clone(),
             roaming.clone(),
             home.clone(),
+            home.join("AppData"),
+            home.join("Documents"),
+            roaming.join("Doppel"),
+            local.join(r"Doppel\bin"),
             tmp.path().to_path_buf(),
             home.join(r"a\..\..\b"),
             PathBuf::from(r"C:\x"),

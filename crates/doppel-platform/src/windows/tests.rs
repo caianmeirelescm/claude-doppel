@@ -181,7 +181,7 @@ fn a_running_instance_or_a_junction_is_not_deleted() {
         .create(true)
         .write(true)
         .truncate(true)
-        .share_mode(0)
+        .share_mode(1)
         .open(work.data_dir.join("lockfile"))
         .unwrap();
     assert!(env.platform.is_running(&work).unwrap());
@@ -233,8 +233,14 @@ fn data_inside_the_package_is_reported_and_not_recycled() {
         .join(r"Local\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Local\Claude-Data\Doppel-work");
     fs::create_dir_all(&cache).unwrap();
     assert!(env.platform.data_locations(&work).is_redirected());
+    let mut shouted = work.clone();
+    shouted.data_dir = PathBuf::from(work.data_dir.to_string_lossy().to_uppercase());
+    assert!(env.platform.data_locations(&shouted).is_redirected());
+    // With and without the folder at its own path.
+    assert!(env.platform.delete(&work, false).is_err());
     fs::create_dir_all(&work.data_dir).unwrap();
     assert!(env.platform.delete(&work, false).is_err());
+    assert!(cache.is_dir() && work.app_path.is_file());
 }
 
 #[test]

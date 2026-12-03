@@ -40,7 +40,7 @@ mod imp {
             .create(true)
             .write(true)
             .truncate(true)
-            .share_mode(0)
+            .share_mode(1)
             .open(Path::new(data).join("lockfile"))
             .unwrap();
         let env = |name: &str| std::env::var(name).unwrap_or_default();
