@@ -516,7 +516,7 @@ fn shortcut_checks(platform: &dyn Platform, instance: &Instance) -> Vec<Check> {
         }
         Err(e) => check(scope, "app", CheckStatus::Fail, e.to_string()),
     }];
-    let data = platform.data_locations(instance);
+    let data = platform.data_locations(&instance.data_dir);
     if data.is_redirected() {
         checks.push(check(
             scope,

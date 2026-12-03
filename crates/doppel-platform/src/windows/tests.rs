@@ -75,6 +75,12 @@ impl Env {
         self.platform = self.platform.clone().launcher_path(path);
     }
 
+    /// Where the writes of a package to the data folder of "Work" are redirected.
+    fn cache(&self, family: &str) -> PathBuf {
+        let packages = self.root.join(r"Local\Packages").join(family);
+        packages.join(r"LocalCache\Local\Claude-Data\Doppel-work")
+    }
+
     fn icons(&self) -> usize {
         fs::read_dir(self.platform.icons_dir()).map_or(0, Iterator::count)
     }
@@ -176,20 +182,31 @@ fn deleting_recycles_the_data_unless_it_is_kept() {
 fn a_running_instance_or_a_junction_is_not_deleted() {
     let env = env();
     let work = env.made("Work");
-    fs::create_dir_all(&work.data_dir).unwrap();
-    let lock = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(true)
-        .share_mode(1)
-        .open(work.data_dir.join("lockfile"))
-        .unwrap();
-    assert!(env.platform.is_running(&work).unwrap());
-    assert!(env.platform.delete(&work, false).is_err());
-    drop(lock);
-    assert!(!env.platform.is_running(&work).unwrap());
+    // At its own path, then only where either edition has its writes redirected.
+    for folder in [
+        work.data_dir.clone(),
+        env.cache(package::FAMILIES[0]),
+        env.cache(package::FAMILIES[1]),
+    ] {
+        fs::create_dir_all(&folder).unwrap();
+        let lock = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .share_mode(1)
+            .open(folder.join("lockfile"))
+            .unwrap();
+        assert!(env.platform.is_running(&work).unwrap(), "{folder:?}");
+        for keep_data in [false, true] {
+            assert!(env.platform.delete(&work, keep_data).is_err());
+        }
+        assert!(env.platform.quit(&work, QuitMode::Ask).is_err());
+        assert!(work.app_path.is_file());
+        drop(lock);
+        assert!(!env.platform.is_running(&work).unwrap());
+        fs::remove_dir_all(&folder).unwrap();
+    }
 
-    fs::remove_dir_all(&work.data_dir).unwrap();
     let precious = env.root.join("precious");
     fs::create_dir_all(&precious).unwrap();
     let made = std::process::Command::new("cmd")
@@ -227,20 +244,56 @@ fn a_rename_leaves_only_the_new_shortcut() {
 fn data_inside_the_package_is_reported_and_not_recycled() {
     let env = env();
     let work = env.made("Work");
-    assert!(!env.platform.data_locations(&work).is_redirected());
-    let cache = env
-        .root
-        .join(r"Local\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Local\Claude-Data\Doppel-work");
+    assert!(!env.platform.data_locations(&work.data_dir).is_redirected());
+    let cache = env.cache(package::FAMILIES[0]);
     fs::create_dir_all(&cache).unwrap();
-    assert!(env.platform.data_locations(&work).is_redirected());
+    assert!(env.platform.data_locations(&work.data_dir).is_redirected());
     let mut shouted = work.clone();
     shouted.data_dir = PathBuf::from(work.data_dir.to_string_lossy().to_uppercase());
-    assert!(env.platform.data_locations(&shouted).is_redirected());
+    assert!(
+        env.platform
+            .data_locations(&shouted.data_dir)
+            .is_redirected()
+    );
     // With and without the folder at its own path.
     assert!(env.platform.delete(&work, false).is_err());
     fs::create_dir_all(&work.data_dir).unwrap();
     assert!(env.platform.delete(&work, false).is_err());
     assert!(cache.is_dir() && work.app_path.is_file());
+}
+
+#[test]
+fn the_data_is_where_the_package_that_starts_it_writes() {
+    let env = env();
+    let work = env.made("Work");
+    let [site, store] = package::FAMILIES;
+    let both = env.root.join("WindowsApps");
+    fs::create_dir_all(both.join("AnthropicPBC.Claude_1.0.0.0_x64__fnn82j28hfe8t")).unwrap();
+    for family in package::FAMILIES {
+        fs::create_dir_all(env.cache(family)).unwrap();
+    }
+    for (family, other) in [(site, store), (store, site)] {
+        let platform = env.platform.clone();
+        let platform = platform.preferred_family(Some(family.to_owned()));
+        let data = platform.data_locations(&work.data_dir);
+        assert_eq!(data.logical, work.data_dir);
+        assert_eq!(data.physical, env.cache(family));
+        assert_eq!(data.elsewhere, [env.cache(other)]);
+    }
+
+    // What only the other edition wrote is not what this one uses, but it is not forgotten or recycled either.
+    fs::remove_dir_all(env.cache(site)).unwrap();
+    let data = env.platform.data_locations(&work.data_dir);
+    assert!(!data.is_redirected() && !data.is_usable() && data.exists());
+    assert!(env.platform.delete(&work, false).is_err());
+    fs::create_dir_all(&work.data_dir).unwrap();
+    assert!(env.platform.delete(&work, false).is_err());
+    assert!(work.data_dir.is_dir() && work.app_path.is_file());
+
+    // Without any package, what is left is found.
+    fs::remove_dir_all(&both).unwrap();
+    let data = env.platform.data_locations(&work.data_dir);
+    assert_eq!(data.physical, env.cache(store));
 }
 
 #[test]

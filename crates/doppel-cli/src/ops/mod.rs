@@ -262,11 +262,12 @@ pub(crate) mod testing {
                 ..self.discover_base()?
             })
         }
-        fn data_locations(&self, instance: &Instance) -> doppel_core::DataLocations {
+        fn data_locations(&self, data_dir: &Path) -> doppel_core::DataLocations {
             let physical = self.log.lock().unwrap().physical_data.clone();
             doppel_core::DataLocations {
-                logical: instance.data_dir.clone(),
-                physical: physical.unwrap_or_else(|| instance.data_dir.clone()),
+                logical: data_dir.to_path_buf(),
+                physical: physical.unwrap_or_else(|| data_dir.to_path_buf()),
+                elsewhere: Vec::new(),
             }
         }
         fn build(

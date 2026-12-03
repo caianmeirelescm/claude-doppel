@@ -45,14 +45,14 @@ pub struct KeptEntry {
 }
 
 impl KeptEntry {
-    fn of(profile: &KeptProfile) -> Self {
+    fn of(ctx: &Context, profile: &KeptProfile) -> Self {
         Self {
             id: profile.id.to_string(),
             name: profile.name.clone(),
             slug: profile.slug.clone(),
             bundle_id: profile.bundle_id.clone(),
             data_dir: profile.data_dir.clone(),
-            data_exists: data_exists(profile),
+            data_exists: data_exists(ctx, profile),
             icon: profile.icon.clone(),
             claude_config_dir: profile.claude_config_dir.clone(),
             update_check: profile.update_check,
@@ -65,9 +65,9 @@ impl KeptEntry {
 
 /// Whether the data directory of `profile` is on disk and usable: it must resolve to a folder. A dangling symlink
 /// (the profile lived on a volume that is not mounted), a plain file or a missing path do not count, so a profile
-/// is never "restored" without its data.
-fn data_exists(profile: &KeptProfile) -> bool {
-    std::fs::metadata(&profile.data_dir).is_ok_and(|meta| meta.is_dir())
+/// is never "restored" without its data. The files may be where the system redirected them.
+fn data_exists(ctx: &Context, profile: &KeptProfile) -> bool {
+    ctx.platform().data_locations(&profile.data_dir).is_usable()
 }
 
 /// What [`restore`] did.
@@ -87,7 +87,7 @@ pub fn kept(ctx: &Context) -> Result<Vec<KeptEntry>> {
         .store
         .kept_profiles()?
         .iter()
-        .map(KeptEntry::of)
+        .map(|profile| KeptEntry::of(ctx, profile))
         .collect())
 }
 
@@ -105,7 +105,7 @@ pub fn restore(
 ) -> Result<RestoreOutcome> {
     ctx.require_base()?;
     let profile = ctx.store.find_kept(key)?;
-    if !data_exists(&profile) {
+    if !data_exists(ctx, &profile) {
         return Err(CliError::invalid(format!(
             "the data folder of {:?} is not available ({}): it is gone or on a volume that is not mounted, so there is nothing to restore yet. Mount it and try again, or run `doppel forget {}` to drop the record.",
             profile.name,
@@ -314,6 +314,31 @@ mod tests {
         env.log.lock().unwrap().fail_builds = false;
         restore(&env.ctx, "work", None, &mut |_| {}).unwrap();
         assert_eq!(env.ctx.store.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_profile_kept_where_the_system_redirected_it_can_be_restored() {
+        let env = Env::new();
+        let instance = made(&env, "Work");
+        let physical = env.dir.path().join("cache/Doppel-work");
+        fs::create_dir_all(&physical).unwrap();
+        fs::write(physical.join("session"), "login").unwrap();
+        env.log.lock().unwrap().physical_data = Some(physical.clone());
+
+        assert!(
+            delete(&env.ctx, "work", true)
+                .unwrap()
+                .kept_profile
+                .is_some()
+        );
+        assert!(!instance.data_dir.exists());
+        assert!(kept(&env.ctx).unwrap()[0].data_exists);
+        let restored = restore(&env.ctx, "work", None, &mut |_| {}).unwrap();
+        assert_eq!(
+            restored.instance.data_dir, instance.data_dir,
+            "the recorded path"
+        );
+        assert!(physical.join("session").is_file());
     }
 
     #[test]

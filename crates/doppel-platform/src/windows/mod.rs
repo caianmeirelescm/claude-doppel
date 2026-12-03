@@ -350,6 +350,30 @@ impl WindowsPlatform {
         Ok(Vec::new())
     }
 
+    /// The folders inside the packages that hold what was written to `data_dir`, with the family of each. Both
+    /// editions of Claude may have opened it.
+    fn redirected(&self, data_dir: &Path) -> Vec<(&'static str, PathBuf)> {
+        let roots = [
+            (&self.roots.local, "Local"),
+            (&self.roots.roaming, "Roaming"),
+        ];
+        let Some(inside) = roots
+            .iter()
+            .find_map(|(root, name)| Some(Path::new(name).join(relative_to(data_dir, root)?)))
+        else {
+            return Vec::new();
+        };
+        let packages = self.roots.local.join("Packages");
+        package::FAMILIES
+            .into_iter()
+            .map(|family| {
+                let cache = packages.join(family).join("LocalCache");
+                (family, cache.join(&inside))
+            })
+            .filter(|(_, path)| path.is_dir())
+            .collect()
+    }
+
     /// The data folder, if it is a plain folder that can be recycled.
     fn check_recyclable(&self, instance: &Instance) -> Result<()> {
         let data = &instance.data_dir;
@@ -363,7 +387,7 @@ impl WindowsPlatform {
             .is_some_and(|(parent, name)| {
                 lowercase_parts(&resolve(parent).join(name)) == lowercase_parts(&resolved)
             });
-        if meta.is_dir() && in_place && !self.data_locations(instance).is_redirected() {
+        if meta.is_dir() && in_place && self.redirected(data).is_empty() {
             return Ok(());
         }
         Err(Error::Platform(format!(
@@ -440,27 +464,21 @@ impl Platform for WindowsPlatform {
         self.data.clone()
     }
 
-    fn data_locations(&self, instance: &Instance) -> DataLocations {
-        let logical = instance.data_dir.clone();
-        let roots = [
-            (&self.roots.local, "Local"),
-            (&self.roots.roaming, "Roaming"),
-        ];
-        let redirected = package::FAMILIES.iter().find_map(|family| {
-            let cache = self
-                .roots
-                .local
-                .join("Packages")
-                .join(family)
-                .join("LocalCache");
-            roots.iter().find_map(|(root, name)| {
-                let path = cache.join(name).join(relative_to(&logical, root)?);
-                path.is_dir().then_some(path)
-            })
-        });
+    fn data_locations(&self, data_dir: &Path) -> DataLocations {
+        let logical = data_dir.to_path_buf();
+        let mut caches = self.redirected(data_dir);
+        // Only the package that starts the instance decides; without any package, whatever is left.
+        let family = self.package().ok().map(|package| package.family);
+        let family = family.or_else(|| self.preferred_family.clone());
+        let used = match family {
+            Some(family) => caches.iter().position(|(of, _)| *of == family),
+            None => (!caches.is_empty()).then_some(0),
+        };
+        let physical = used.map_or_else(|| logical.clone(), |index| caches.remove(index).1);
         DataLocations {
-            physical: redirected.unwrap_or_else(|| logical.clone()),
             logical,
+            physical,
+            elsewhere: caches.into_iter().map(|(_, path)| path).collect(),
         }
     }
 
@@ -554,7 +572,7 @@ impl Platform for WindowsPlatform {
                 instance.name
             )));
         }
-        if !keep_data && self.data_locations(instance).exists() {
+        if !keep_data && self.data_locations(&instance.data_dir).exists() {
             // The data first: if it cannot go, the instance stays whole.
             self.check_recyclable(instance)?;
             self.recycler.recycle(&instance.data_dir)?;
@@ -573,7 +591,11 @@ impl Platform for WindowsPlatform {
     }
 
     fn is_running(&self, instance: &Instance) -> Result<bool> {
-        Ok(process::is_profile_locked(&instance.data_dir) || !self.processes(instance).is_empty())
+        // Any edition of Claude may have it open, each on its own copy.
+        let mut folders = self.redirected(&instance.data_dir).into_iter();
+        Ok(process::is_profile_locked(&instance.data_dir)
+            || folders.any(|(_, folder)| process::is_profile_locked(&folder))
+            || !self.processes(instance).is_empty())
     }
 
     fn quit(&self, instance: &Instance, mode: QuitMode) -> Result<()> {

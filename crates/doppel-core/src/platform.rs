@@ -332,15 +332,24 @@ pub struct DataLocations {
     /// The folder that really holds the files. It differs from `logical` when the system redirects the writes of
     /// a packaged app (Windows).
     pub physical: PathBuf,
+    /// Other copies, which the app does not use as it is installed now.
+    pub elsewhere: Vec<PathBuf>,
 }
 
 impl DataLocations {
-    /// Whether there is anything at either place.
+    /// Whether there is anything at any place.
     #[must_use]
     pub fn exists(&self) -> bool {
         [&self.logical, &self.physical]
-            .iter()
+            .into_iter()
+            .chain(&self.elsewhere)
             .any(|path| path.symlink_metadata().is_ok())
+    }
+
+    /// Whether there is a folder that the app would use. Links are followed: one into nowhere does not count.
+    #[must_use]
+    pub fn is_usable(&self) -> bool {
+        self.physical.is_dir() || self.logical.is_dir()
     }
 
     /// Whether the files are not where the recorded path says.
@@ -420,11 +429,12 @@ pub trait Platform: Send + Sync {
         DataLayout::new(data_root)
     }
 
-    /// Where the data of `instance` is. Default: exactly where it is recorded.
-    fn data_locations(&self, instance: &Instance) -> DataLocations {
+    /// Where the data recorded at `data_dir` is. Default: exactly there.
+    fn data_locations(&self, data_dir: &Path) -> DataLocations {
         DataLocations {
-            logical: instance.data_dir.clone(),
-            physical: instance.data_dir.clone(),
+            logical: data_dir.to_path_buf(),
+            physical: data_dir.to_path_buf(),
+            elsewhere: Vec::new(),
         }
     }
 
@@ -707,7 +717,7 @@ mod tests {
 
         let mut made = instance(dir.path().join("X.app"));
         made.data_dir = dir.path().join("data");
-        let locations = platform.data_locations(&made);
+        let locations = platform.data_locations(&made.data_dir);
         assert_eq!(locations.logical, made.data_dir);
         assert!(!locations.is_redirected());
         assert_eq!(platform.health(&made).unwrap(), InstanceHealth::MissingApp);
