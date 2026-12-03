@@ -4,31 +4,48 @@
 //! (the official one or another instance) may take it instead, so the sign-in lands in the wrong account. The
 //! reliable way is to quit the others first.
 //!
+//! On Windows the link always reaches the official app, so quitting others would not help: nothing is quit
+//! ([`LoginMode::PasteLink`]) and the user signs in with an e-mail code, or pastes the link.
+//!
 //! Quitting the official Claude app can interrupt the user's work, so this module only *plans*
 //! ([`login_plan`]) and the caller decides when to [`login_execute`], after asking.
 
-use std::path::PathBuf;
-
-use doppel_core::{IconSpec, Instance};
+use doppel_core::{BaseApp, Instance, LoginMode};
 
 use crate::context::Context;
 use crate::error::Result;
-use crate::inspect::OFFICIAL_BUNDLE_ID;
 
 /// One running app that will be quit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuitItem {
     /// Human-readable name ("Work" or "Claude (official app)").
     pub label: String,
+    /// What is quit.
+    pub target: QuitTarget,
+}
+
+impl QuitItem {
     /// Whether it is the official Claude app.
-    pub official: bool,
-    /// The app, as an [`Instance`]-shaped value the backend can quit.
-    pub instance: Instance,
+    #[must_use]
+    pub fn official(&self) -> bool {
+        matches!(self.target, QuitTarget::Official(_))
+    }
+}
+
+/// An app to quit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QuitTarget {
+    /// Another Doppel instance.
+    Instance(Box<Instance>),
+    /// The official Claude app.
+    Official(BaseApp),
 }
 
 /// What `login` would do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoginPlan {
+    /// How the sign-in works here.
+    pub mode: LoginMode,
     /// The instance to open.
     pub target: Instance,
     /// The running apps to quit first (empty when none is running).
@@ -44,57 +61,51 @@ pub struct LoginOutcome {
     pub target: Instance,
 }
 
-/// A stand-in [`Instance`] for the official app, so the backend can ask it to quit.
-fn official_stub(app_path: PathBuf) -> Instance {
-    Instance {
-        id: uuid::Uuid::nil(),
-        slug: "official".to_owned(),
-        name: "Claude".to_owned(),
-        bundle_id: OFFICIAL_BUNDLE_ID.to_owned(),
-        app_path,
-        data_dir: PathBuf::new(),
-        icon: IconSpec::default(),
-        update_check: false,
-        skipped_version: None,
-        built_from_version: None,
-        claude_config_dir: None,
-        created_at: chrono::Utc::now(),
-    }
-}
-
 /// Works out which running apps `login` would quit: every other Doppel instance that is running, plus the
 /// official Claude app when it is running. Nothing is changed.
 pub fn login_plan(ctx: &Context, key: &str) -> Result<LoginPlan> {
     let target = ctx.store.find(key)?;
     let platform = ctx.platform();
+    let mode = platform.login_mode();
     let mut to_quit = Vec::new();
+    if mode == LoginMode::PasteLink {
+        return Ok(LoginPlan {
+            mode,
+            target,
+            to_quit,
+        });
+    }
     for other in ctx.store.list()? {
         if other.id != target.id && platform.is_running(&other)? {
             to_quit.push(QuitItem {
                 label: other.name.clone(),
-                official: false,
-                instance: other,
+                target: QuitTarget::Instance(Box::new(other)),
             });
         }
     }
     if let Ok(base) = platform.discover_base() {
-        let stub = official_stub(base.path);
-        if platform.is_running(&stub)? {
+        if platform.is_official_running(&base)? {
             to_quit.push(QuitItem {
                 label: "Claude (official app)".to_owned(),
-                official: true,
-                instance: stub,
+                target: QuitTarget::Official(base),
             });
         }
     }
-    Ok(LoginPlan { target, to_quit })
+    Ok(LoginPlan {
+        mode,
+        target,
+        to_quit,
+    })
 }
 
 /// Quits the apps of the plan and opens the target. Call it only after the user confirmed the plan.
 pub fn login_execute(ctx: &Context, plan: &LoginPlan) -> Result<LoginOutcome> {
     let mut quit = Vec::new();
     for item in &plan.to_quit {
-        ctx.quit(&item.instance)?;
+        match &item.target {
+            QuitTarget::Instance(instance) => ctx.quit(instance)?,
+            QuitTarget::Official(base) => ctx.quit_official(base)?,
+        }
         quit.push(item.label.clone());
     }
     ctx.launch(&plan.target)?;
@@ -109,6 +120,8 @@ mod tests {
     use super::super::create::{CreateRequest, create};
     use super::super::testing::Env;
     use super::*;
+    use doppel_core::IconSpec;
+    use std::path::PathBuf;
 
     fn made(env: &Env, name: &str) -> Instance {
         create(
@@ -151,7 +164,7 @@ mod tests {
         let plan = login_plan(&env.ctx, "Work").unwrap();
         let labels: Vec<_> = plan.to_quit.iter().map(|i| i.label.as_str()).collect();
         assert_eq!(labels, ["Other", "Claude (official app)"]);
-        assert!(plan.to_quit[1].official);
+        assert!(plan.to_quit[1].official());
         assert_eq!(plan.target.name, "Work");
         // Planning changed nothing.
         assert!(env.events().iter().all(|e| !e.starts_with("quit")));
@@ -163,6 +176,23 @@ mod tests {
             events[events.len() - 3..],
             ["quit Other", "quit Claude", "launch Work"]
         );
+    }
+
+    #[test]
+    fn nothing_is_quit_where_the_link_is_pasted() {
+        let env = Env::new();
+        let work = made(&env, "Work");
+        let other = made(&env, "Other");
+        let mut log = env.log.lock().unwrap();
+        log.package_family = Some("Claude_x".to_owned());
+        log.running = vec![work.app_path, other.app_path, "/fake/Claude.app".into()];
+        drop(log);
+        let plan = login_plan(&env.ctx, "work").unwrap();
+        assert_eq!(plan.mode, LoginMode::PasteLink);
+        assert!(plan.to_quit.is_empty());
+        login_execute(&env.ctx, &plan).unwrap();
+        assert!(env.events().iter().all(|e| !e.starts_with("quit")));
+        assert_eq!(env.events().last().unwrap(), "launch Work");
     }
 
     #[test]

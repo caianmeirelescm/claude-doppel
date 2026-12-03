@@ -622,6 +622,7 @@ class MockBackend {
       app_version: "0.1.0",
       platform: "macos",
       supported: true,
+      strategy: "bundle_copy",
       base: this.claude ? { ...this.claude } : null,
       base_error: this.baseError,
       instance_count: count,
@@ -976,6 +977,7 @@ class MockBackend {
       ["Work", "Claude (official app)"].filter((l) => l !== target.name);
     return {
       target: { id: target.id, slug: target.slug, name: target.name },
+      mode: "quit_others",
       to_quit: labels.map((label) => ({
         label,
         official: label.includes("official"),

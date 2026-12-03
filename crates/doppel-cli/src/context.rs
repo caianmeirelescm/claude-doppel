@@ -293,6 +293,15 @@ impl Context {
         Ok(self.platform.quit(instance, QuitMode::Ask)?)
     }
 
+    /// Asks the official Claude app to quit (or only prints that it would, in dry-run mode).
+    pub fn quit_official(&self, base: &BaseApp) -> Result<()> {
+        if self.dry_run {
+            println!("dry-run: quit {}", base.path.display());
+            return Ok(());
+        }
+        Ok(self.platform.quit_official(base)?)
+    }
+
     /// Posts a desktop notification (or only prints it, in dry-run mode). Failures are ignored: a
     /// notification is a courtesy.
     pub fn notify(&self, title: &str, message: &str) {

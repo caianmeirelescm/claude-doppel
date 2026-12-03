@@ -146,8 +146,8 @@ pub(crate) mod testing {
 
     use doppel_core::{
         BaseApp, BuildOptions, BuildOutcome, BuildStep, Error, Instance, InstanceStrategy,
-        LocalSigningAction, LocalSigningOutcome, LocalSigningSetup, LocalSigningStatus, Platform,
-        ProgressFn, QuitMode, Result as CoreResult, SigningIdentity, Store, Version,
+        LocalSigningAction, LocalSigningOutcome, LocalSigningSetup, LocalSigningStatus, LoginMode,
+        Platform, ProgressFn, QuitMode, Result as CoreResult, SigningIdentity, Store, Version,
     };
 
     use crate::context::{Context, PlatformFactory};
@@ -227,6 +227,12 @@ pub(crate) mod testing {
                 InstanceStrategy::Shortcut
             } else {
                 InstanceStrategy::BundleCopy
+            }
+        }
+        fn login_mode(&self) -> LoginMode {
+            match self.strategy() {
+                InstanceStrategy::BundleCopy => LoginMode::QuitOthers,
+                InstanceStrategy::Shortcut => LoginMode::PasteLink,
             }
         }
         fn discover_base(&self) -> CoreResult<BaseApp> {

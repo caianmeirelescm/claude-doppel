@@ -2,7 +2,7 @@
 
 use std::io::{self, BufRead, IsTerminal, Write};
 
-use doppel_core::BuildStep;
+use doppel_core::{BuildStep, LoginMode};
 
 use crate::args::{
     AdoptArgs, Cli, Command, CreateArgs, DeleteArgs, EditArgs, IconArgs, InstanceArg, KeptArg,
@@ -163,8 +163,12 @@ fn cmd_create(ctx: &Context, args: CreateArgs) -> Result<u8> {
     }
     if !outcome.launched {
         println!(
-            "Open it with `doppel open {slug}`. To sign in, run `doppel login {slug}` (it closes the other Claude apps first).",
-            slug = instance.slug
+            "Open it with `doppel open {slug}`. To sign in, run `doppel login {slug}`{note}.",
+            slug = instance.slug,
+            note = match ctx.platform().login_mode() {
+                LoginMode::QuitOthers => " (it closes the other Claude apps first)",
+                LoginMode::PasteLink => "",
+            }
         );
     }
     Ok(0)
@@ -368,7 +372,7 @@ fn cmd_login(ctx: &Context, args: &LoginArgs) -> Result<u8> {
         for item in &plan.to_quit {
             println!("  - {}", item.label);
         }
-        if plan.to_quit.iter().any(|item| item.official) {
+        if plan.to_quit.iter().any(login::QuitItem::official) {
             println!(
                 "Quitting the official Claude app ends its current session; save your work there first."
             );

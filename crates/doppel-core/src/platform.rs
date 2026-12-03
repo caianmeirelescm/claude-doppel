@@ -307,9 +307,8 @@ pub enum QuitMode {
 pub enum LoginMode {
     /// Every other running Claude is quit first, so only the instance can take the callback (macOS).
     QuitOthers,
-    /// The callback is routed to the instance for the duration of the sign-in.
-    Routed,
-    /// The user pastes the callback link.
+    /// Nothing is quit: the user signs in inside the instance with an e-mail code, or pastes the callback link
+    /// (Windows, where the link always reaches the official app).
     PasteLink,
 }
 

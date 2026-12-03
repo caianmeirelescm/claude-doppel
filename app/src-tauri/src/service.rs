@@ -16,8 +16,8 @@ use doppel_cli::ops::{
 };
 use doppel_cli::{CliError, Context};
 use doppel_core::{
-    BuildStep, ColorPair, DEFAULT_MAX_INSTANCES, IconKind, IconSpec, Instance, LocalSigningStatus,
-    Settings, SigningChoice, Version,
+    BuildStep, ColorPair, DEFAULT_MAX_INSTANCES, IconKind, IconSpec, Instance, InstanceStrategy,
+    LocalSigningStatus, Settings, SigningChoice, Version,
 };
 use doppel_icons::{IconStyle, RgbaImage};
 
@@ -60,6 +60,7 @@ pub fn status(ctx: &Context) -> ApiResult<AppStatus> {
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
         platform: std::env::consts::OS.to_owned(),
         supported: true,
+        strategy: ctx.platform().strategy(),
         can_create: base.is_some() && instance_count < max_instances,
         base,
         base_error,
@@ -76,6 +77,7 @@ pub fn unsupported_status() -> AppStatus {
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
         platform: std::env::consts::OS.to_owned(),
         supported: false,
+        strategy: InstanceStrategy::BundleCopy,
         base: None,
         base_error: None,
         instance_count: 0,
@@ -93,6 +95,16 @@ pub fn unsupported_status() -> AppStatus {
 
 fn signing_status(ctx: &Context, settings: &Settings) -> SigningStatus {
     let choice = settings::format_signing(&settings.signing);
+    if !ctx.platform().strategy().signs_instances() {
+        // Nothing is ever signed, so nothing is missing.
+        return SigningStatus {
+            choice,
+            ready: true,
+            local_identity_exists: false,
+            local: LocalSigningStatus::Missing,
+            message: None,
+        };
+    }
     let local = match ctx.platform().local_signing_status() {
         Ok(local) => local,
         Err(e) => {
@@ -482,13 +494,14 @@ pub fn quit_instance(ctx: &Context, key: &str) -> ApiResult<()> {
 pub fn login_plan(ctx: &Context, key: &str) -> ApiResult<LoginPlan> {
     let plan = login::login_plan(ctx, key)?;
     Ok(LoginPlan {
+        mode: plan.mode,
         target: instance_ref(&plan.target),
         to_quit: plan
             .to_quit
             .iter()
             .map(|item| QuitItem {
                 label: item.label.clone(),
-                official: item.official,
+                official: item.official(),
             })
             .collect(),
     })
@@ -589,7 +602,15 @@ pub fn validate_base_app(path: &Path) -> ApiResult<BaseInfo> {
 /// Validates the app the user picked as the base and saves it in the settings.
 pub fn pick_base_app(ctx: &Context, path: &Path) -> ApiResult<BaseInfo> {
     let path = ops::expand_path(path)?;
-    let base = validate_base_app(&path)?;
+    let base = if ctx.platform().strategy().needs_rebuild_on_update() {
+        validate_base_app(&path)?
+    } else {
+        let base = ctx.platform().validate_base(&path)?;
+        BaseInfo {
+            path: base.path,
+            version: base.version.to_string(),
+        }
+    };
     ctx.store
         .update_settings(|s| s.base_app_path = Some(path.clone()))?;
     Ok(base)
@@ -647,7 +668,11 @@ pub fn preview_icon(ctx: &Context, cache: &BaseIconCache, spec: &IconSpec) -> Ap
     let base: std::sync::Arc<RgbaImage> = match &spec.kind {
         IconKind::Preset { .. } => {
             let app = ctx.require_base()?;
-            cache.get(&base_icon_file(&app.path))?
+            if ctx.platform().strategy().needs_rebuild_on_update() {
+                cache.get(&base_icon_file(&app.path))?
+            } else {
+                cache.get(&ctx.platform().base_icon(&app)?)?
+            }
         }
         IconKind::Custom { .. } => std::sync::Arc::new(RgbaImage::new(1, 1)),
     };
