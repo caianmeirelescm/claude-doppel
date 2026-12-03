@@ -194,15 +194,13 @@ mod tests {
         assert!(defaults.default_update_check);
         assert_eq!(defaults.base_app_path, None);
 
-        set(&env.ctx, "base-app-path", "/opt/Claude.app").unwrap();
+        let claude = env.dir.path().join("Claude.app");
+        set(&env.ctx, "base-app-path", claude.to_str().unwrap()).unwrap();
         set(&env.ctx, "signing", "identity:ABCDEF").unwrap();
         set(&env.ctx, "max-instances", "3").unwrap();
         set(&env.ctx, "default-update-check", "off").unwrap();
         let view = get(&env.ctx).unwrap();
-        assert_eq!(
-            view.base_app_path.as_deref(),
-            Some(std::path::Path::new("/opt/Claude.app"))
-        );
+        assert_eq!(view.base_app_path.as_deref(), Some(claude.as_path()));
         assert_eq!(view.signing, "identity:ABCDEF");
         assert_eq!(view.max_instances, 3);
         assert!(!view.default_update_check);

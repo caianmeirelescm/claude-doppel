@@ -708,9 +708,8 @@ mod tests {
     }
 
     fn manifest(name: &str, binary: &str) -> String {
-        format!(
-            "{{\"name\": \"{name}\", \"description\": \"x\", \"path\": \"{binary}\", \"type\": \"stdio\"}}"
-        )
+        serde_json::json!({"name": name, "description": "x", "path": binary, "type": "stdio"})
+            .to_string()
     }
 
     #[test]

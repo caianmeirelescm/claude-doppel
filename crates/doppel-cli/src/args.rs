@@ -9,8 +9,8 @@ use crate::context::Options;
 
 /// Manage multiple isolated instances of the Claude Desktop app, one per account.
 ///
-/// Instances are signed copies of the installed Claude app with their own data directory, so several accounts
-/// can be open side by side.
+/// Instances run the installed Claude app (on macOS, a signed copy of it) with their own data directory, so several
+/// accounts can be open side by side.
 #[derive(Debug, Parser)]
 #[command(name = "doppel", version, about, long_about, propagate_version = true)]
 pub struct Cli {
@@ -27,7 +27,7 @@ pub struct Cli {
 #[derive(Debug, Clone, Args)]
 pub struct GlobalArgs {
     /// Folder that receives the instance apps (default: /Applications, or ~/Applications when you cannot write to
-    /// /Applications).
+    /// /Applications; on Windows, a Start menu folder).
     #[arg(long, global = true, env = "DOPPEL_APPS_DIR", value_name = "DIR")]
     pub apps_dir: Option<PathBuf>,
 
@@ -39,7 +39,7 @@ pub struct GlobalArgs {
     #[arg(long, global = true, env = "DOPPEL_LAUNCHER", value_name = "FILE")]
     pub launcher: Option<PathBuf>,
 
-    /// Do not register new apps with Launch Services or refresh the Dock.
+    /// Do not register new apps with Launch Services or refresh the Dock (macOS).
     #[arg(long, global = true)]
     pub no_register: bool,
 

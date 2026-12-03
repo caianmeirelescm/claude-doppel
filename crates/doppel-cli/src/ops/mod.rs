@@ -120,18 +120,24 @@ fn current_entry(ctx: &Context, snapshot: &Instance) -> Result<Instance> {
     Ok(current)
 }
 
+/// The variable that holds the home folder.
+const HOME_ENV: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+
 /// Expands a leading `~` and makes the path absolute (without touching the disk).
 pub fn expand_path(path: &Path) -> Result<PathBuf> {
     let text = path.to_string_lossy();
-    let expanded = if text == "~" || text.starts_with("~/") {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .filter(|h| h.is_absolute())
-            .ok_or_else(|| CliError::invalid("cannot expand `~`: HOME is not set"))?;
-        home.join(text[1..].trim_start_matches('/'))
-    } else {
-        path.to_path_buf()
-    };
+    let expanded =
+        if text == "~" || text.starts_with("~/") || (cfg!(windows) && text.starts_with(r"~\")) {
+            let home = std::env::var_os(HOME_ENV)
+                .map(PathBuf::from)
+                .filter(|h| h.is_absolute())
+                .ok_or_else(|| {
+                    CliError::invalid(format!("cannot expand `~`: {HOME_ENV} is not set"))
+                })?;
+            home.join(text[1..].trim_start_matches(std::path::is_separator))
+        } else {
+            path.to_path_buf()
+        };
     std::path::absolute(&expanded)
         .map_err(|e| CliError::invalid(format!("invalid path {}: {e}", expanded.display())))
 }
@@ -617,12 +623,13 @@ mod tests {
 
     #[test]
     fn paths_are_expanded_and_made_absolute() {
-        let home = std::env::var("HOME").unwrap();
+        let home = std::env::var(HOME_ENV).unwrap();
         assert_eq!(
             expand_path(Path::new("~/x")).unwrap(),
             Path::new(&home).join("x")
         );
-        assert_eq!(expand_path(Path::new("/a/b")).unwrap(), Path::new("/a/b"));
+        let absolute = std::env::temp_dir().join("b");
+        assert_eq!(expand_path(&absolute).unwrap(), absolute);
         assert!(expand_path(Path::new("rel")).unwrap().is_absolute());
     }
 }

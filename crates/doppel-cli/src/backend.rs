@@ -191,6 +191,7 @@ pub const DOPPEL_LOCAL_IDENTITY: &str = "Doppel Local Signing";
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn launcher_candidates_follow_the_documented_order() {
         let list = launcher_candidates(

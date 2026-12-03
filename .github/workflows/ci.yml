@@ -75,14 +75,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: cargo test
-        if: runner.os != 'Windows'
         run: cargo test --workspace --no-fail-fast
-
-      # The CLI and the launcher implement the macOS backend (app bundles, Info.plist, wrapper scripts, Unix
-      # paths); on Windows they only have to compile until the Windows port exists (see docs/PORTING.md).
-      - name: cargo test (OS-neutral crates)
-        if: runner.os == 'Windows'
-        run: cargo test -p doppel-core -p doppel-icons -p doppel-platform -p doppel-app --no-fail-fast
 
       - name: Frontend lint
         run: pnpm -C app lint
