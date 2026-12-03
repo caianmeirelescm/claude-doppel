@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Doppel for Claude",
+        "width": 1040,
+        "height": 720,
+        "minWidth": 720,
+        "minHeight": 520
+      }
+    ]
+  }
+}

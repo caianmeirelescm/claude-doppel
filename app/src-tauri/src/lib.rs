@@ -19,6 +19,8 @@ pub mod events;
 pub mod service;
 pub mod state;
 pub mod types;
+#[cfg(windows)]
+mod user_path;
 pub mod watcher;
 pub mod window;
 

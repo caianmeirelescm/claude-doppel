@@ -1065,6 +1065,8 @@ dependencies = [
  "tauri-plugin-opener",
  "tempfile",
  "window-vibrancy",
+ "windows 0.62.2",
+ "winreg",
 ]
 
 [[package]]

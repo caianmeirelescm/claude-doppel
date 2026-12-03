@@ -35,9 +35,11 @@
     >
       {t.download}
     </button>
-    <button type="button" class="btn btn-quiet" onclick={locate}>
-      {t.locate}
-    </button>
+    {#if !store.shortcut}
+      <button type="button" class="btn btn-quiet" onclick={locate}>
+        {t.locate}
+      </button>
+    {/if}
     <button
       type="button"
       class="btn btn-quiet"

@@ -58,10 +58,12 @@
     {#if instance.skipped_version}
       <p>{t.skipped(instance.skipped_version)}</p>
     {/if}
-    <p class="update-check" data-on={instance.update_check}>
-      <span class="dot" aria-hidden="true"></span>
-      {instance.update_check ? t.updateCheckOn : t.updateCheckOff}
-    </p>
+    {#if !store.shortcut}
+      <p class="update-check" data-on={instance.update_check}>
+        <span class="dot" aria-hidden="true"></span>
+        {instance.update_check ? t.updateCheckOn : t.updateCheckOff}
+      </p>
+    {/if}
   </div>
 
   {#if building}

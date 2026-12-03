@@ -197,12 +197,14 @@
           error={iconFailure ?? (imageMissing ? t.imageMissing : null)}
         />
 
-        <Toggle
-          bind:checked={updateCheck}
-          label={t.updateCheck}
-          hint={t.updateCheckHint}
-          disabled={busy}
-        />
+        {#if !store.shortcut}
+          <Toggle
+            bind:checked={updateCheck}
+            label={t.updateCheck}
+            hint={t.updateCheckHint}
+            disabled={busy}
+          />
+        {/if}
 
         <details class="advanced" open={configDir !== ""}>
           <summary>{t.advanced}</summary>

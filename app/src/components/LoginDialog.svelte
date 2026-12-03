@@ -11,6 +11,7 @@
 
   const store = useStore();
   const t = strings.login;
+  const uid = $props.id();
 
   type Phase = "loading" | "ready" | "working" | "failed";
   let phase = $state<Phase>("loading");
@@ -37,6 +38,32 @@
     void loadPlan();
   });
 
+  const pastes = $derived(plan?.mode === "paste_link");
+  let link = $state("");
+  let linkError = $state<string | null>(null);
+
+  async function submitLink(event: SubmitEvent) {
+    event.preventDefault();
+    if (phase !== "ready") return;
+    const text = link.trim();
+    link = "";
+    if (!/^claude:\S+$/i.test(text)) {
+      linkError = t.pasteInvalid;
+      return;
+    }
+    phase = "working";
+    linkError = null;
+    try {
+      await api.loginPaste(instance.id, text);
+      store.toast("info", t.pasteDone(instance.name));
+      onclose();
+      await store.refreshLists();
+    } catch (e) {
+      linkError = errorText(api.toApiError(e));
+      phase = "ready";
+    }
+  }
+
   async function confirm() {
     if (!plan || phase !== "ready") return;
     phase = "working";
@@ -44,7 +71,9 @@
     try {
       await api.loginExecute(instance.id, plan);
       store.toast("info", strings.toast.opened(instance.name));
-      onclose();
+      // A link may still have to be pasted.
+      if (pastes) phase = "ready";
+      else onclose();
       await store.refreshLists();
     } catch (e) {
       const error = api.toApiError(e);
@@ -80,6 +109,42 @@
         <p class="alert alert-error" role="alert">
           <Icon name="alert" /><span>{failure ?? t.failed}</span>
         </p>
+      {:else if plan && pastes}
+        <p>{t.pasteIntro(instance.name)}</p>
+        <p class="muted">{t.pasteWhy}</p>
+        <form class="field" onsubmit={submitLink} novalidate>
+          <label for="{uid}-link">{t.pasteLabel}</label>
+          <div class="paste">
+            <input
+              id="{uid}-link"
+              class="input"
+              type="password"
+              bind:value={link}
+              placeholder={t.pastePlaceholder}
+              autocomplete="off"
+              spellcheck="false"
+              disabled={phase === "working"}
+              aria-invalid={linkError ? "true" : undefined}
+              aria-describedby="{uid}-link-msg"
+              oninput={() => (linkError = null)}
+            />
+            <button
+              type="submit"
+              class="btn"
+              disabled={phase === "working" || link.trim() === ""}
+            >
+              {t.pasteAction}
+            </button>
+          </div>
+          <span
+            id="{uid}-link-msg"
+            class="hint"
+            class:error-text={linkError}
+            role={linkError ? "alert" : undefined}
+          >
+            {linkError ?? t.pasteHint}
+          </span>
+        </form>
       {:else if plan}
         <p>{t.intro(instance.name)}</p>
 
@@ -121,7 +186,7 @@
         disabled={phase === "working"}
         data-autofocus
       >
-        {t.cancel}
+        {pastes ? strings.common.close : t.cancel}
       </button>
       {#if phase === "ready" || phase === "working"}
         <button
@@ -140,6 +205,10 @@
 </Modal>
 
 <style>
+  .paste {
+    display: flex;
+    gap: 8px;
+  }
   .list ul {
     list-style: none;
     margin: 8px 0 0;

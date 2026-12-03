@@ -1,20 +1,18 @@
 // Client-side checks that mirror the backend rules, so the form can say what is wrong before a build starts.
 // The backend stays the authority: its `invalid` errors are shown too.
 
+import { onWindows } from "./platform";
 import { strings } from "./strings";
 
 export const MAX_NAME_CHARS = 40;
 export const MAX_BADGE_CHARS = 2;
 
-/** Whether the app runs on Windows, where a name must also be a valid file name. */
-const onWindows = () => /\bWindows\b/.test(navigator.userAgent);
-
 // Device names, with or without an extension (the superscript digits count as the plain ones).
 const WINDOWS_DEVICE =
   /^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[1-9¹²³])\s*(\.|$)/i;
 
-/** `null` when the name is acceptable. */
-export function nameError(raw: string, windows = onWindows()): string | null {
+/** `null` when the name is acceptable. On Windows it must also be a valid file name. */
+export function nameError(raw: string, windows = onWindows): string | null {
   const name = raw.trim();
   if (name === "") return strings.form.nameEmpty;
   if ([...name].length > MAX_NAME_CHARS) return strings.form.nameTooLong;
