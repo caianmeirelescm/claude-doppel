@@ -1119,10 +1119,14 @@ name = "doppel-launcher"
 version = "0.1.0"
 dependencies = [
  "doppel-core",
+ "doppel-platform",
  "libc",
  "plist",
  "rfd 0.17.2",
+ "tauri-winres",
  "tempfile",
+ "uuid",
+ "windows 0.62.2",
 ]
 
 [[package]]
