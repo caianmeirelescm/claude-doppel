@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
-use crate::model::{Instance, SigningChoice};
+use crate::model::{DataLayout, IconSpec, Instance, SigningChoice};
+use crate::paths;
 use crate::version::Version;
 
 /// How a backend materializes an instance.
@@ -22,6 +23,22 @@ pub enum InstanceStrategy {
 }
 
 impl InstanceStrategy {
+    /// The steps a build of this strategy goes through, in execution order.
+    #[must_use]
+    pub fn steps(self) -> &'static [BuildStep] {
+        match self {
+            Self::BundleCopy => &BuildStep::ALL,
+            Self::Shortcut => &[
+                BuildStep::Validate,
+                BuildStep::Wrap,
+                BuildStep::Icon,
+                BuildStep::Swap,
+                BuildStep::Register,
+                BuildStep::Done,
+            ],
+        }
+    }
+
     /// Whether instances are copies that must be rebuilt when the official app updates.
     ///
     /// When false, instances follow the official app automatically and the UI hides the
@@ -45,6 +62,9 @@ pub struct BaseApp {
     pub path: PathBuf,
     /// Its version (`CFBundleShortVersionString` on macOS).
     pub version: Version,
+    /// The package family the app belongs to, when it is a packaged app (MSIX on Windows).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package_family: Option<String>,
 }
 
 /// The steps of [`Platform::build`], in the order they run. The GUI shows them as a progress bar.
@@ -119,6 +139,25 @@ impl BuildStep {
             Self::Done => "Done",
         }
     }
+
+    /// Like [`BuildStep::fraction`], counting only the [steps of `strategy`](InstanceStrategy::steps). A step the
+    /// strategy does not have counts as the next one it does.
+    #[must_use]
+    pub fn fraction_in(self, strategy: InstanceStrategy) -> f32 {
+        let steps = strategy.steps();
+        let done = steps.iter().filter(|step| **step < self).count();
+        done as f32 / (steps.len() - 1) as f32
+    }
+
+    /// Like [`BuildStep::label`], in the terms of `strategy` (a shortcut is not an app copy).
+    #[must_use]
+    pub fn label_for(self, strategy: InstanceStrategy) -> &'static str {
+        match (strategy, self) {
+            (InstanceStrategy::Shortcut, Self::Swap) => "Creating the shortcut",
+            (InstanceStrategy::Shortcut, Self::Register) => "Registering the shortcut",
+            _ => self.label(),
+        }
+    }
 }
 
 /// Progress callback of [`Platform::build`]; called once when each [`BuildStep`] starts.
@@ -147,8 +186,9 @@ pub struct BuildOptions {
 pub struct BuildOutcome {
     /// Where the finished app is.
     pub app_path: PathBuf,
-    /// Version of the base app it was built from; store it as `built_from_version`.
-    pub built_from_version: Version,
+    /// Version of the base app it was built from; store it as `built_from_version`. `None` when the instance
+    /// follows the official app by itself ([`InstanceStrategy::Shortcut`]), so it can never be outdated.
+    pub built_from_version: Option<Version>,
     /// Non-fatal problems the caller should show, such as an ad-hoc signature (privacy permissions
     /// will not persist) or a failed Dock refresh. Empty on a clean build.
     pub warnings: Vec<String>,
@@ -248,6 +288,78 @@ pub struct LocalSigningOutcome {
     pub status: LocalSigningStatus,
 }
 
+/// Bundle id of the official app, which identifies it to [`Platform::is_running`] and [`Platform::quit`].
+const OFFICIAL_BUNDLE_ID: &str = "com.anthropic.claudefordesktop";
+
+/// How [`Platform::quit`] closes an app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum QuitMode {
+    /// Ask it to close, like the user would.
+    #[default]
+    Ask,
+    /// End it even if it does not answer. Unsaved work is lost, so only after the user confirmed.
+    Force,
+}
+
+/// How signing in to an instance gets the `claude://` callback to the right app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoginMode {
+    /// Every other running Claude is quit first, so only the instance can take the callback (macOS).
+    QuitOthers,
+    /// The callback is routed to the instance for the duration of the sign-in.
+    Routed,
+    /// The user pastes the callback link.
+    PasteLink,
+}
+
+/// Whether what an instance owns on disk is in working order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InstanceHealth {
+    /// Nothing is wrong.
+    Healthy,
+    /// There is no app (or shortcut) at the registered path.
+    MissingApp,
+    /// There is one, but it cannot work; the text says why.
+    Broken(String),
+}
+
+/// Where the data of an instance is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataLocations {
+    /// The data directory as it is recorded and passed to the app.
+    pub logical: PathBuf,
+    /// The folder that really holds the files. It differs from `logical` when the system redirects the writes of
+    /// a packaged app (Windows).
+    pub physical: PathBuf,
+}
+
+impl DataLocations {
+    /// Whether the files are not where the recorded path says.
+    #[must_use]
+    pub fn is_redirected(&self) -> bool {
+        !paths::same_dir(&self.logical, &self.physical)
+    }
+}
+
+/// A stand-in [`Instance`] for the official app, so a backend can be asked about it like about any instance.
+fn official_stub(base: &BaseApp) -> Instance {
+    Instance {
+        id: uuid::Uuid::nil(),
+        slug: "official".to_owned(),
+        name: crate::slug::OFFICIAL_APP_NAME.to_owned(),
+        bundle_id: OFFICIAL_BUNDLE_ID.to_owned(),
+        app_path: base.path.clone(),
+        data_dir: PathBuf::new(),
+        icon: IconSpec::default(),
+        update_check: false,
+        skipped_version: None,
+        built_from_version: None,
+        claude_config_dir: None,
+        created_at: chrono::Utc::now(),
+    }
+}
+
 /// The exclusive, per-instance lock of [`Platform::lock_instance`]; released when dropped.
 pub trait InstanceLock: Send {}
 
@@ -272,6 +384,51 @@ pub trait Platform: Send + Sync {
 
     /// Reads the version of the official app currently installed (fast; used by the launcher).
     fn base_version(&self) -> Result<Version>;
+
+    /// Checks that `path` is the official Claude app (not an instance) and reads its version, for a path the user
+    /// picked. The default says the backend does not take one.
+    fn validate_base(&self, _path: &Path) -> Result<BaseApp> {
+        Err(crate::Error::Unsupported(
+            "choosing the Claude app by its path".to_owned(),
+        ))
+    }
+
+    /// The file that holds the icon of the official app, from which instance icons are rendered.
+    fn base_icon(&self, _base: &BaseApp) -> Result<PathBuf> {
+        Err(crate::Error::Unsupported(
+            "reading the icon of the Claude app".to_owned(),
+        ))
+    }
+
+    /// Where the app of an instance called `name` is built when instance apps go to `apps_dir`. Default:
+    /// `<apps_dir>/<name>.app`.
+    fn app_path_for(&self, apps_dir: &Path, name: &str) -> PathBuf {
+        apps_dir.join(format!("{name}.app"))
+    }
+
+    /// Where the data directories of new instances go, given the per-user application data folder. Default:
+    /// `<data_root>/Claude-<slug>`.
+    fn data_layout(&self, data_root: &Path) -> DataLayout {
+        DataLayout::new(data_root)
+    }
+
+    /// Where the data of `instance` is. Default: exactly where it is recorded.
+    fn data_locations(&self, instance: &Instance) -> DataLocations {
+        DataLocations {
+            logical: instance.data_dir.clone(),
+            physical: instance.data_dir.clone(),
+        }
+    }
+
+    /// Checks what `instance` owns on disk. Quick and read-only. The default only tells whether something is at
+    /// the registered path.
+    fn health(&self, instance: &Instance) -> Result<InstanceHealth> {
+        Ok(if instance.app_path.exists() {
+            InstanceHealth::Healthy
+        } else {
+            InstanceHealth::MissingApp
+        })
+    }
 
     /// Builds (or rebuilds) `instance`, reporting each step through `progress`.
     ///
@@ -303,6 +460,19 @@ pub trait Platform: Send + Sync {
     /// is left alone, and the returned warnings say so; the rest of the delete goes on. Returns those warnings.
     fn delete(&self, instance: &Instance, keep_data: bool) -> Result<Vec<String>>;
 
+    /// Removes the app of `old` after the same instance was built again as `new` at another path (a rename). The
+    /// data directory, which both share, is never touched, and neither is anything else `new` still uses.
+    /// Does nothing when both paths are the very same app, as after a rename that only changes the letter case on
+    /// a case-insensitive volume: there the old path *is* the new app. Returns warnings like [`Platform::delete`].
+    ///
+    /// The default deletes `old` keeping its data.
+    fn remove_superseded(&self, old: &Instance, new: &Instance) -> Result<Vec<String>> {
+        if paths::same_app(&old.app_path, &new.app_path) {
+            return Ok(Vec::new());
+        }
+        self.delete(old, true)
+    }
+
     /// Moves the hand-made copy `source` that an adoption replaced under a new name to the Trash. This is the one
     /// removal that does not go by an instance id, because a legacy copy has none: the backend only accepts a
     /// Claude-family copy with exactly this `bundle_id` that Doppel did not build, and the caller must have
@@ -317,8 +487,24 @@ pub trait Platform: Send + Sync {
     /// Whether the instance is currently running.
     fn is_running(&self, instance: &Instance) -> Result<bool>;
 
-    /// Asks the instance to quit.
-    fn quit(&self, instance: &Instance) -> Result<()>;
+    /// Quits the instance. A backend that cannot do it in `mode` returns
+    /// [`Error::Unsupported`](crate::Error::Unsupported).
+    fn quit(&self, instance: &Instance, mode: QuitMode) -> Result<()>;
+
+    /// Whether the official Claude app itself is running.
+    fn is_official_running(&self, base: &BaseApp) -> Result<bool> {
+        self.is_running(&official_stub(base))
+    }
+
+    /// Asks the official Claude app to quit.
+    fn quit_official(&self, base: &BaseApp) -> Result<()> {
+        self.quit(&official_stub(base), QuitMode::Ask)
+    }
+
+    /// How signing in to an instance works here.
+    fn login_mode(&self) -> LoginMode {
+        LoginMode::QuitOthers
+    }
 
     /// Opens the instance.
     fn launch(&self, instance: &Instance) -> Result<()>;
@@ -407,22 +593,22 @@ mod tests {
             _options: &BuildOptions,
             progress: ProgressFn<'_>,
         ) -> Result<BuildOutcome> {
-            for step in BuildStep::ALL {
-                progress(step);
+            for step in self.strategy().steps() {
+                progress(*step);
             }
             Ok(BuildOutcome {
                 app_path: instance.app_path.clone(),
-                built_from_version: Version::parse("1.0.0")?,
+                built_from_version: None,
                 warnings: Vec::new(),
             })
         }
-        fn delete(&self, _: &Instance, _: bool) -> Result<Vec<String>> {
-            Ok(Vec::new())
+        fn delete(&self, instance: &Instance, keep_data: bool) -> Result<Vec<String>> {
+            Ok(vec![format!("deleted {} {keep_data}", instance.name)])
         }
-        fn is_running(&self, _: &Instance) -> Result<bool> {
-            Ok(false)
+        fn is_running(&self, instance: &Instance) -> Result<bool> {
+            Ok(instance.bundle_id == OFFICIAL_BUNDLE_ID)
         }
-        fn quit(&self, _: &Instance) -> Result<()> {
+        fn quit(&self, _: &Instance, _: QuitMode) -> Result<()> {
             Ok(())
         }
         fn launch(&self, _: &Instance) -> Result<()> {
@@ -433,16 +619,13 @@ mod tests {
         }
     }
 
-    #[test]
-    fn platform_is_object_safe_and_reports_progress() {
-        use crate::model::{IconSpec, Instance};
-        let platform: Box<dyn Platform> = Box::new(Fake);
-        let instance = Instance {
+    fn instance(app_path: PathBuf) -> Instance {
+        Instance {
             id: uuid::Uuid::new_v4(),
             slug: "x".into(),
             name: "X".into(),
             bundle_id: "b".into(),
-            app_path: "X.app".into(),
+            app_path,
             data_dir: "d".into(),
             icon: IconSpec::default(),
             update_check: true,
@@ -450,13 +633,122 @@ mod tests {
             built_from_version: None,
             claude_config_dir: None,
             created_at: chrono::Utc::now(),
+        }
+    }
+
+    #[test]
+    fn shortcut_steps_leave_out_what_only_a_copy_needs() {
+        let steps = InstanceStrategy::Shortcut.steps();
+        assert_eq!(
+            steps,
+            [
+                BuildStep::Validate,
+                BuildStep::Wrap,
+                BuildStep::Icon,
+                BuildStep::Swap,
+                BuildStep::Register,
+                BuildStep::Done,
+            ]
+        );
+        assert_eq!(InstanceStrategy::BundleCopy.steps(), BuildStep::ALL);
+    }
+
+    #[test]
+    fn fractions_and_labels_follow_the_strategy() {
+        for strategy in [InstanceStrategy::BundleCopy, InstanceStrategy::Shortcut] {
+            let fractions: Vec<f32> = strategy
+                .steps()
+                .iter()
+                .map(|step| step.fraction_in(strategy))
+                .collect();
+            assert!(fractions[0].abs() < f32::EPSILON);
+            assert!((fractions[fractions.len() - 1] - 1.0).abs() < f32::EPSILON);
+            assert!(fractions.windows(2).all(|w| w[0] < w[1]));
+        }
+        for step in BuildStep::ALL {
+            let copy = InstanceStrategy::BundleCopy;
+            assert_eq!(step.fraction_in(copy), step.fraction());
+            assert_eq!(step.label_for(copy), step.label());
+        }
+        for step in InstanceStrategy::Shortcut.steps() {
+            let label = step.label_for(InstanceStrategy::Shortcut);
+            assert!(!label.contains("app"), "{label}");
+        }
+    }
+
+    #[test]
+    fn the_defaults_describe_the_macos_layout() {
+        let dir = tempfile::tempdir().unwrap();
+        let platform: Box<dyn Platform> = Box::new(Fake);
+        assert_eq!(
+            platform.app_path_for(dir.path(), "Work"),
+            dir.path().join("Work.app")
+        );
+        assert_eq!(
+            platform.data_layout(dir.path()).data_dir("work"),
+            dir.path().join("Claude-work")
+        );
+        assert_eq!(platform.login_mode(), LoginMode::QuitOthers);
+
+        let mut made = instance(dir.path().join("X.app"));
+        made.data_dir = dir.path().join("data");
+        let locations = platform.data_locations(&made);
+        assert_eq!(locations.logical, made.data_dir);
+        assert!(!locations.is_redirected());
+        assert_eq!(platform.health(&made).unwrap(), InstanceHealth::MissingApp);
+        std::fs::create_dir(&made.app_path).unwrap();
+        assert_eq!(platform.health(&made).unwrap(), InstanceHealth::Healthy);
+    }
+
+    #[test]
+    fn the_official_app_is_asked_about_like_an_instance() {
+        let platform: Box<dyn Platform> = Box::new(Fake);
+        let base = BaseApp {
+            path: "Claude.app".into(),
+            version: Version::parse("1.0.0").unwrap(),
+            package_family: None,
         };
+        assert!(platform.is_official_running(&base).unwrap());
+        assert!(platform.quit_official(&base).is_ok());
+        assert!(!platform.is_running(&instance("X.app".into())).unwrap());
+    }
+
+    #[test]
+    fn a_superseded_app_is_deleted_with_its_data_kept_unless_it_is_the_new_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let platform: Box<dyn Platform> = Box::new(Fake);
+        let old = instance(dir.path().join("Old.app"));
+        let new = instance(dir.path().join("New.app"));
+        std::fs::create_dir(&old.app_path).unwrap();
+        std::fs::create_dir(&new.app_path).unwrap();
+        assert_eq!(
+            platform.remove_superseded(&old, &new).unwrap(),
+            ["deleted X true"]
+        );
+        // Another spelling of the new app's own path.
+        let alias = instance(dir.path().join("Old.app").join("..").join("New.app"));
+        let notes = platform.remove_superseded(&alias, &new).unwrap();
+        assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn the_package_family_of_a_base_app_is_optional_in_json() {
+        let json = r#"{"path":"Claude.app","version":"1.0.0"}"#;
+        let base: BaseApp = serde_json::from_str(json).unwrap();
+        assert_eq!(base.package_family, None);
+        assert_eq!(serde_json::to_string(&base).unwrap(), json);
+    }
+
+    #[test]
+    fn platform_is_object_safe_and_reports_progress() {
+        let platform: Box<dyn Platform> = Box::new(Fake);
+        let instance = instance("X.app".into());
         let mut seen = Vec::new();
         let outcome = platform
             .build(&instance, &BuildOptions::default(), &mut |s| seen.push(s))
             .unwrap();
-        assert_eq!(seen, BuildStep::ALL);
-        assert_eq!(outcome.built_from_version.as_str(), "1.0.0");
+        assert_eq!(seen, InstanceStrategy::Shortcut.steps());
+        assert_eq!(outcome.built_from_version, None);
         assert!(matches!(
             platform.discover_base(),
             Err(crate::Error::BaseAppNotFound)

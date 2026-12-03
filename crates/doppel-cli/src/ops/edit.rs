@@ -162,16 +162,15 @@ pub fn edit(
 
     match build_instance(ctx, platform.as_ref(), &updated, progress) {
         Ok((built, mut warnings)) => {
-            if !same_app(&old.app_path, &built.app_path) {
-                // The old app moves to the Trash only now that the new one is in place and verified.
-                // Only if it is still this instance's own app: the platform leaves anything else at that path alone.
-                match platform.delete(&old, true) {
-                    Ok(mut notes) => warnings.append(&mut notes),
-                    Err(e) => warnings.push(format!(
-                        "the new app is ready, but the old one at {} could not be moved to the Trash: {e}",
-                        old.app_path.display()
-                    )),
-                }
+            // The old app moves to the Trash only now that the new one is in place and verified, and only when it is
+            // another app (not one rebuilt in place, or renamed to another letter case) and still this instance's
+            // own: the platform leaves anything else at that path alone.
+            match platform.remove_superseded(&old, &built) {
+                Ok(mut notes) => warnings.append(&mut notes),
+                Err(e) => warnings.push(format!(
+                    "the new app is ready, but the old one at {} could not be moved to the Trash: {e}",
+                    old.app_path.display()
+                )),
             }
             // The old managed image goes away only when the new icon no longer points at that same file (a
             // badge-only edit keeps the image, and later rebuilds still need it).
@@ -206,28 +205,6 @@ fn discard(home: &Path, copied: Option<&Path>) {
     if let Some(path) = copied {
         icon::discard_managed(home, &doppel_core::IconSpec::custom(path));
     }
-}
-
-/// Whether two paths are the same folder on disk (they can differ only by case on a case-insensitive volume).
-#[must_use]
-pub fn same_app(a: &Path, b: &Path) -> bool {
-    a == b || same_file(a, b)
-}
-
-/// Whether two existing paths point at the same file (same device and inode).
-#[cfg(unix)]
-fn same_file(a: &Path, b: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    match (std::fs::metadata(a), std::fs::metadata(b)) {
-        (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
-        _ => false,
-    }
-}
-
-/// Without inodes, only equal paths count as the same app.
-#[cfg(not(unix))]
-fn same_file(_a: &Path, _b: &Path) -> bool {
-    false
 }
 
 #[cfg(test)]
@@ -283,6 +260,34 @@ mod tests {
             "build first, trash the old app after: {events:?}"
         );
         assert_eq!(env.ctx.store.find("Office").unwrap().name, "Office");
+    }
+
+    #[test]
+    fn a_rename_that_only_changes_the_letter_case_keeps_the_new_app() {
+        let env = Env::new();
+        let before = made(&env, "Work");
+        // The same folder under both spellings, or two folders, depending on the volume.
+        let case_insensitive = env.ctx.apps_dir.join("WORK.app").exists();
+        let outcome = edit(
+            &env.ctx,
+            "work",
+            EditRequest {
+                name: Some("WORK".into()),
+                ..EditRequest::default()
+            },
+            &mut |_| {},
+        )
+        .unwrap();
+        assert!(outcome.rebuilt);
+        assert_eq!(outcome.instance.name, "WORK");
+        assert_eq!(outcome.instance.id, before.id);
+        assert_eq!(
+            fs::read_to_string(outcome.instance.app_path.join("Contents/marker")).unwrap(),
+            "WORK",
+            "the app just built is still there"
+        );
+        let removed = env.events().iter().any(|e| e.starts_with("delete"));
+        assert_eq!(removed, !case_insensitive, "{:?}", env.events());
     }
 
     #[test]
@@ -395,7 +400,7 @@ mod tests {
                 claude_config_dir: None,
                 placement: doppel_core::Placement::Derived {
                     app_path: env.ctx.apps_dir.join("Work.app"),
-                    data_root: env.ctx.data_root.clone(),
+                    data: env.ctx.data_layout(),
                 },
             })
             .unwrap();
@@ -702,18 +707,5 @@ mod tests {
         );
         let stored = env.ctx.store.find("work").unwrap();
         assert!(matches!(&stored.icon.kind, IconKind::Custom { png_path: p } if p.is_file()));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn same_app_recognizes_the_same_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let a = dir.path().join("A.app");
-        fs::create_dir_all(&a).unwrap();
-        let link = dir.path().join("link.app");
-        std::os::unix::fs::symlink(&a, &link).unwrap();
-        assert!(same_app(&a, &a));
-        assert!(same_app(&a, &link));
-        assert!(!same_app(&a, &dir.path().join("B.app")));
     }
 }

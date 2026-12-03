@@ -6,6 +6,7 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
 use crate::error::{Error, NameError, Result};
+use crate::model::DataLayout;
 
 /// Maximum number of characters in an instance name.
 pub const MAX_NAME_CHARS: usize = 40;
@@ -21,10 +22,17 @@ const FALLBACK_SLUG: &str = "instance";
 
 /// Validates an instance name and returns it trimmed.
 ///
-/// Rules: 1 to [`MAX_NAME_CHARS`] characters, no `/` or `:` (they are path separators on macOS), no
-/// leading `.`, no control characters, and not "Claude" (case-insensitive). Uniqueness across
-/// instances is enforced by the [`Store`](crate::Store), not here.
+/// Rules: 1 to [`MAX_NAME_CHARS`] characters, no `/`, `\` or `:` (they are path separators on macOS or Windows),
+/// no leading `.`, no control characters, and not "Claude" (case-insensitive). On Windows the name must also be a
+/// valid file name there: none of `<>"|?*`, no final `.` (a final space is trimmed anywhere) and no reserved
+/// device name (`CON`, `LPT1`, …, with or without an extension). Uniqueness across instances is enforced by the
+/// [`Store`](crate::Store), not here.
 pub fn validate_name(name: &str) -> Result<String, NameError> {
+    validate_name_for(name, cfg!(windows))
+}
+
+/// [`validate_name`] with the rules of Windows on or off.
+fn validate_name_for(name: &str, windows: bool) -> Result<String, NameError> {
     let name = name.trim();
     if name.is_empty() {
         return Err(NameError::Empty);
@@ -36,10 +44,11 @@ pub fn validate_name(name: &str) -> Result<String, NameError> {
             max: MAX_NAME_CHARS,
         });
     }
-    if let Some(c) = name
-        .chars()
-        .find(|c| matches!(c, '/' | ':' | '\\') || c.is_control())
-    {
+    if let Some(c) = name.chars().find(|c| {
+        matches!(c, '/' | ':' | '\\')
+            || c.is_control()
+            || (windows && matches!(c, '<' | '>' | '"' | '|' | '?' | '*'))
+    }) {
         return Err(NameError::ForbiddenChar(c));
     }
     if name.starts_with('.') {
@@ -48,7 +57,43 @@ pub fn validate_name(name: &str) -> Result<String, NameError> {
     if name.eq_ignore_ascii_case(OFFICIAL_APP_NAME) {
         return Err(NameError::Reserved);
     }
+    if windows {
+        if name.ends_with('.') {
+            return Err(NameError::TrailingDot);
+        }
+        if is_windows_device_name(name) {
+            return Err(NameError::DeviceName(name.to_owned()));
+        }
+    }
     Ok(name.to_owned())
+}
+
+/// Whether Windows takes `name` as the name of a file exactly as it is written.
+pub(crate) fn is_plain_windows_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.ends_with(['.', ' '])
+        && !name
+            .chars()
+            .any(|c| matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || c < ' ')
+        && !is_windows_device_name(name)
+}
+
+/// Whether Windows takes a file called `name` (with any extension) for a device.
+fn is_windows_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end();
+    let stem = stem.to_ascii_uppercase();
+    if matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) {
+        return true;
+    }
+    // A port number; the superscript digits count as the plain ones.
+    let port = stem.strip_prefix("COM").or(stem.strip_prefix("LPT"));
+    port.is_some_and(|port| {
+        let mut chars = port.chars();
+        matches!(chars.next(), Some('1'..='9' | '¹' | '²' | '³')) && chars.next().is_none()
+    })
 }
 
 /// Turns a display name into a slug: lowercase ASCII letters and digits separated by single `-`.
@@ -137,7 +182,7 @@ pub fn bundle_id_for(slug: &str) -> String {
 /// `data_root` is the per-user application data folder (`~/Library/Application Support` on macOS).
 #[must_use]
 pub fn data_dir_for(data_root: &Path, slug: &str) -> PathBuf {
-    data_root.join(format!("Claude-{slug}"))
+    DataLayout::new(data_root).data_dir(slug)
 }
 
 #[cfg(test)]
@@ -242,6 +287,45 @@ mod tests {
             assert_eq!(validate_name(name), Err(NameError::Reserved), "{name:?}");
         }
         assert!(validate_name("Claude Work").is_ok());
+    }
+
+    #[test]
+    fn windows_refuses_names_that_are_not_file_names_there() {
+        for c in ['<', '>', '"', '|', '?', '*'] {
+            let name = format!("a{c}b");
+            assert_eq!(
+                validate_name_for(&name, true),
+                Err(NameError::ForbiddenChar(c))
+            );
+            assert_eq!(validate_name_for(&name, false).unwrap(), name);
+        }
+        for name in ["Work.", "Work. ", "a.b.."] {
+            assert_eq!(
+                validate_name_for(name, true),
+                Err(NameError::TrailingDot),
+                "{name:?}"
+            );
+            assert!(validate_name_for(name, false).is_ok(), "{name:?}");
+        }
+        let devices = "CON,con,Prn,AUX,nul,COM1,com9,LPT1,lpt³,CONIN$,nul.txt,Con .x,aux.a.b";
+        for name in devices.split(',') {
+            assert_eq!(
+                validate_name_for(name, true),
+                Err(NameError::DeviceName(name.to_owned()))
+            );
+            assert!(validate_name_for(name, false).is_ok(), "{name:?}");
+        }
+        let fine = "Console,COM,COM0,COM10,LPT,My CON,Work 2.0,a.con,Café";
+        for name in fine.split(',') {
+            assert_eq!(validate_name_for(name, true).unwrap(), name);
+        }
+        assert_eq!(validate_name_for("  Work  ", true).unwrap(), "Work");
+    }
+
+    #[test]
+    fn validate_name_uses_the_rules_of_the_running_system() {
+        assert_eq!(validate_name("what?").is_err(), cfg!(windows));
+        assert_eq!(validate_name("NUL").is_err(), cfg!(windows));
     }
 
     #[test]

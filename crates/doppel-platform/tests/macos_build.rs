@@ -18,8 +18,8 @@ use std::process::Command;
 use std::sync::{Arc, OnceLock};
 
 use doppel_core::{
-    BuildOptions, BuildStep, Error, IconSpec, Instance, NewInstance, Placement, Platform,
-    SigningChoice, Store,
+    BuildOptions, BuildStep, DataLayout, Error, IconSpec, Instance, NewInstance, Placement,
+    Platform, SigningChoice, Store,
 };
 use doppel_platform::macos::{MacPlatform, MoveToDir, bundle, sign, verify};
 use tempfile::TempDir;
@@ -116,7 +116,7 @@ impl Env {
                 claude_config_dir: None,
                 placement: Placement::Derived {
                     app_path: platform.app_path_for(INSTANCE_NAME),
-                    data_root: data_root.clone(),
+                    data: DataLayout::new(&data_root),
                 },
             })
             .unwrap();
@@ -210,10 +210,10 @@ fn builds_a_signed_instance_from_the_official_app() {
     assert!(outcome.warnings.is_empty(), "{:?}", outcome.warnings);
     assert_eq!(
         outcome.built_from_version,
-        env.platform.discover_base().unwrap().version
+        Some(env.platform.discover_base().unwrap().version)
     );
     assert_eq!(
-        env.platform.base_version().unwrap(),
+        Some(env.platform.base_version().unwrap()),
         outcome.built_from_version
     );
     assert_eq!(leftovers(&env.dest), Vec::<String>::new());

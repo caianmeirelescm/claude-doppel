@@ -59,14 +59,14 @@ pub(crate) fn build_instance_from(
 ) -> Result<(Instance, Vec<String>)> {
     let base = ctx.require_base()?;
     let settings = ctx.settings()?;
-    let base_path = base.path.clone();
+    let (base_path, base_family) = (base.path.clone(), base.package_family.clone());
     // Held until the store knows the result; dropped last.
     let _lock = platform.lock_instance(instance)?;
     let current = current_entry(ctx, instance)?;
     let instance = &current;
     let options = BuildOptions {
         base: Some(base),
-        signing: settings.signing,
+        signing: settings.signing.clone(),
         quit_if_running: false,
         adoption_source: adoption_source.map(Path::to_path_buf),
         lock_held: true,
@@ -74,16 +74,26 @@ pub(crate) fn build_instance_from(
     let outcome = platform.build(instance, &options, progress)?;
     let updated = ctx.store.update(instance.id, |i| {
         i.app_path = outcome.app_path.clone();
-        i.built_from_version = Some(outcome.built_from_version.clone());
+        i.built_from_version = outcome.built_from_version.clone();
         i.skipped_version = None;
         Ok(())
     })?;
-    // Remember where the official app was found, so the launcher can look for updates there without searching.
-    // Bookkeeping only: a failure to save it must not fail a build that succeeded.
-    if settings.resolved_base_app_path.as_ref() != Some(&base_path) {
-        let _ = ctx
-            .store
-            .update_settings(|s| s.resolved_base_app_path = Some(base_path));
+    // Remember where the official app was found, so the launcher can look for updates there without searching. An
+    // instance that follows the official app has no use for the path (a packaged app moves with every update); the
+    // package family is what finds it again. Bookkeeping only: a failure to save it must not fail a build that
+    // succeeded.
+    let mut resolved = settings.clone();
+    if platform.strategy().needs_rebuild_on_update() {
+        resolved.resolved_base_app_path = Some(base_path);
+    }
+    if base_family.is_some() {
+        resolved.base_package_family = base_family;
+    }
+    if resolved != settings {
+        let _ = ctx.store.update_settings(|s| {
+            s.resolved_base_app_path = resolved.resolved_base_app_path;
+            s.base_package_family = resolved.base_package_family;
+        });
     }
     Ok((updated, outcome.warnings))
 }
@@ -137,7 +147,7 @@ pub(crate) mod testing {
     use doppel_core::{
         BaseApp, BuildOptions, BuildOutcome, BuildStep, Error, Instance, InstanceStrategy,
         LocalSigningAction, LocalSigningOutcome, LocalSigningSetup, LocalSigningStatus, Platform,
-        ProgressFn, Result as CoreResult, SigningIdentity, Store, Version,
+        ProgressFn, QuitMode, Result as CoreResult, SigningIdentity, Store, Version,
     };
 
     use crate::context::{Context, PlatformFactory};
@@ -173,6 +183,8 @@ pub(crate) mod testing {
         pub on_poll: Option<Hook>,
         /// What the next deletes report as warnings (an app at the registered path that was not the instance's).
         pub delete_warnings: Vec<String>,
+        /// Package family of the official app; set, the backend makes shortcuts instead of copies.
+        pub package_family: Option<String>,
     }
 
     /// The fake per-instance lock: it only exists once per instance, like the real one.
@@ -211,13 +223,18 @@ pub(crate) mod testing {
 
     impl Platform for Fake {
         fn strategy(&self) -> InstanceStrategy {
-            InstanceStrategy::BundleCopy
+            if self.log.lock().unwrap().package_family.is_some() {
+                InstanceStrategy::Shortcut
+            } else {
+                InstanceStrategy::BundleCopy
+            }
         }
         fn discover_base(&self) -> CoreResult<BaseApp> {
             match &self.base {
                 Some(version) => Ok(BaseApp {
                     path: PathBuf::from("/fake/Claude.app"),
                     version: version.clone(),
+                    package_family: self.log.lock().unwrap().package_family.clone(),
                 }),
                 None => Err(Error::BaseAppNotFound),
             }
@@ -246,7 +263,10 @@ pub(crate) mod testing {
             progress(BuildStep::Done);
             Ok(BuildOutcome {
                 app_path,
-                built_from_version: base.version,
+                built_from_version: self
+                    .strategy()
+                    .needs_rebuild_on_update()
+                    .then_some(base.version),
                 warnings: vec!["fake warning".to_owned()],
             })
         }
@@ -299,7 +319,7 @@ pub(crate) mod testing {
             }
             Ok(log.running.contains(&instance.app_path))
         }
-        fn quit(&self, instance: &Instance) -> CoreResult<()> {
+        fn quit(&self, instance: &Instance, _mode: QuitMode) -> CoreResult<()> {
             self.log
                 .lock()
                 .unwrap()
@@ -434,6 +454,27 @@ pub(crate) mod testing {
 mod tests {
     use super::testing::Env;
     use super::*;
+
+    #[test]
+    fn a_shortcut_build_records_the_package_family_and_no_version_or_path() {
+        use super::create::{CreateRequest, create};
+        let env = Env::new();
+        env.log.lock().unwrap().package_family = Some("Claude_x".to_owned());
+        let request = CreateRequest {
+            name: "Work".to_owned(),
+            icon: doppel_core::IconSpec::default(),
+            update_check: None,
+            claude_config_dir: None,
+            launch: false,
+        };
+        let made = create(&env.ctx, request, &mut |_| {}).unwrap().instance;
+        assert_eq!(made.built_from_version, None);
+        let newer = doppel_core::Version::parse("99.0.0").unwrap();
+        assert!(!made.should_prompt_update(&newer), "never outdated");
+        let settings = env.ctx.settings().unwrap();
+        assert_eq!(settings.resolved_base_app_path, None);
+        assert_eq!(settings.base_package_family.as_deref(), Some("Claude_x"));
+    }
 
     #[test]
     fn a_build_and_the_store_update_happen_under_one_lock() {

@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
 
-use doppel_core::{IconSpec, NewInstance, Placement, Store, Version};
+use doppel_core::{DataLayout, IconSpec, NewInstance, Placement, Store, Version};
 use doppel_platform::macos::sign;
 use serde_json::Value;
 use tempfile::TempDir;
@@ -193,7 +193,7 @@ impl Env {
                 claude_config_dir: None,
                 placement: Placement::Derived {
                     app_path: self.apps.join(format!("{name}.app")),
-                    data_root: self.data.clone(),
+                    data: DataLayout::new(&self.data),
                 },
             })
             .unwrap()

@@ -93,7 +93,7 @@ pub(super) fn is_held(dir: &Path, key: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use doppel_core::{IconSpec, NewInstance, Placement, Store};
+    use doppel_core::{DataLayout, IconSpec, NewInstance, Placement, Store};
 
     fn instance(dir: &Path, name: &str) -> Instance {
         Store::in_dir(dir.join("store"))
@@ -104,7 +104,7 @@ mod tests {
                 claude_config_dir: None,
                 placement: Placement::Derived {
                     app_path: dir.join(format!("{name}.app")),
-                    data_root: dir.join("data"),
+                    data: DataLayout::new(dir.join("data")),
                 },
             })
             .unwrap()

@@ -18,7 +18,6 @@ use crate::inspect::{
     self, KEY_INSTANCE_ID, MAIN_BINARY, OFFICIAL_BUNDLE_ID, REAL_BINARY, parse_wrapper_data_dir,
 };
 
-use super::edit::same_app;
 use super::{Progress, build_instance_from, expand_path};
 
 /// What was found in a legacy copy.
@@ -191,7 +190,7 @@ pub fn adopt(
             Some(&legacy.app_path),
             progress,
         )?;
-        if !same_app(&legacy.app_path, &built.app_path) {
+        if !paths::same_app(&legacy.app_path, &built.app_path) {
             // A different name builds a new app next to the old one; the old one goes to the Trash. A legacy copy
             // has no instance id, so this is the explicit removal of exactly the selected copy: refused when
             // something else sits at that path now.
