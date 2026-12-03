@@ -92,8 +92,9 @@ function Get-SpikeProcess([string]$DataDir) {
 }
 
 # Registry changes under HKCU that can be undone without touching what others wrote meanwhile.
-# $Changes lists, in order, every key created and every value written.
-function Set-OwnedValue($Changes, [string]$Path, [string]$Name, [string]$Value) {
+# $Changes lists, in order, every key created and every value written. A -Shared value (the marker of a protocol) also
+# serves whatever others put under its key: it is removed only when no subkey is left there.
+function Set-OwnedValue($Changes, [string]$Path, [string]$Name, [string]$Value, [switch]$Shared) {
     $current = ''
     foreach ($part in $Path.Split('\')) {
         $current = if ($current) { "$current\$part" } else { $part }
@@ -105,7 +106,7 @@ function Set-OwnedValue($Changes, [string]$Path, [string]$Name, [string]$Value) 
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($Path, $true)
     try {
         $existed = $key.GetValueNames() -contains $Name
-        $change = @{ Type = 'Value'; Path = $Path; Name = $Name; Value = $Value; Existed = $existed }
+        $change = @{ Type = 'Value'; Path = $Path; Name = $Name; Value = $Value; Existed = $existed; Shared = [bool]$Shared }
         if ($existed) {
             $change.Before = $key.GetValue($Name, $null, 'DoNotExpandEnvironmentNames')
             $change.Kind = $key.GetValueKind($Name)
@@ -126,6 +127,8 @@ function Undo-OwnedChange($Changes) {
                 $empty = $key.SubKeyCount -eq 0 -and $key.ValueCount -eq 0
             } elseif ($key.GetValue($change.Name, $null, 'DoNotExpandEnvironmentNames') -cne $change.Value) {
                 "left alone, not ours any more: $($change.Path) [$($change.Name)]"
+            } elseif ($change.Shared -and $key.SubKeyCount -gt 0) {
+                "left alone, in use by others: $($change.Path) [$($change.Name)]"
             } elseif ($change.Existed) {
                 $key.SetValue($change.Name, $change.Before, $change.Kind)
             } else { $key.DeleteValue($change.Name, $false) }

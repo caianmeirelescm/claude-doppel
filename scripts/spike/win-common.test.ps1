@@ -30,21 +30,53 @@ $command = "$base\claude\shell\open\command"
 try {
     # Everything ours: nothing stays.
     $changes = New-Object System.Collections.ArrayList
-    Set-OwnedValue $changes "$base\claude" 'URL Protocol' ''
+    Set-OwnedValue $changes "$base\claude" 'URL Protocol' '' -Shared
     Set-OwnedValue $changes $command '' 'ours'
     Undo-OwnedChange $changes | Out-Null
     Assert-Equal $false (Test-Path "HKCU:\$base") 'removes all that it created'
 
-    # A sibling verb and a value added by others survive, and so do their parent keys.
+    # A sibling verb and a value added by others survive, and so do their parent keys and the protocol marker.
     $changes = New-Object System.Collections.ArrayList
-    Set-OwnedValue $changes "$base\claude" 'URL Protocol' ''
+    Set-OwnedValue $changes "$base\claude" 'URL Protocol' '' -Shared
     Set-OwnedValue $changes $command '' 'ours'
     New-Item "HKCU:\$base\claude\shell\edit" | Out-Null
     Set-ItemProperty "HKCU:\$base\claude" -Name theirs -Value 1
     Undo-OwnedChange $changes | Out-Null
     Assert-Equal $true (Test-Path "HKCU:\$base\claude\shell\edit") 'keeps a sibling verb'
     Assert-Equal $false (Test-Path "HKCU:\$base\claude\shell\open") 'prunes its own empty branch'
+    Assert-Equal 'theirs,URL Protocol' (((Get-Item "HKCU:\$base\claude").GetValueNames() | Sort-Object) -join ',') 'keeps their value and the marker'
+    Remove-Item -LiteralPath "HKCU:\$base" -Recurse
+
+    # With only a value of others and no verb, the marker serves nobody.
+    $changes = New-Object System.Collections.ArrayList
+    Set-OwnedValue $changes "$base\claude" 'URL Protocol' '' -Shared
+    Set-OwnedValue $changes $command '' 'ours'
+    Set-ItemProperty "HKCU:\$base\claude" -Name theirs -Value 1
+    Undo-OwnedChange $changes | Out-Null
     Assert-Equal 'theirs' ((Get-Item "HKCU:\$base\claude").GetValueNames() -join ',') 'keeps only their value'
+    Remove-Item -LiteralPath "HKCU:\$base" -Recurse
+
+    # The root was absent and another handler registers itself meanwhile, with the same marker.
+    $changes = New-Object System.Collections.ArrayList
+    Set-OwnedValue $changes "$base\claude" '' 'URL:claude' -Shared
+    Set-OwnedValue $changes "$base\claude" 'URL Protocol' '' -Shared
+    Set-OwnedValue $changes $command '' 'ours'
+    Set-ItemProperty "HKCU:\$base\claude" -Name 'URL Protocol' -Value ''
+    Set-ItemProperty "HKCU:\$command" -Name '(default)' -Value 'theirs'
+    Undo-OwnedChange $changes | Out-Null
+    Assert-Equal 'theirs' (Get-Item "HKCU:\$command").GetValue('') 'keeps the handler that took over'
+    $key = Get-Item "HKCU:\$base\claude"
+    Assert-Equal $true ($key.GetValueNames() -contains 'URL Protocol') 'keeps its protocol marker'
+    Assert-Equal 'URL:claude' $key.GetValue('') 'keeps its protocol name'
+    Remove-Item -LiteralPath "HKCU:\$base" -Recurse
+
+    # Our command goes even when others added something under its key.
+    $changes = New-Object System.Collections.ArrayList
+    Set-OwnedValue $changes $command '' 'ours'
+    New-Item "HKCU:\$command\theirs" | Out-Null
+    Undo-OwnedChange $changes | Out-Null
+    Assert-Equal $false ((Get-Item "HKCU:\$command").GetValueNames() -contains '') 'never leaves our command behind'
+    Remove-Item -LiteralPath "HKCU:\$base" -Recurse
 
     # An existing command comes back with its kind; one replaced by others is left alone.
     New-Item "HKCU:\$command" -Force | Out-Null
