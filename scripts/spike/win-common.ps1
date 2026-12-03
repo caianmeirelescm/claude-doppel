@@ -5,6 +5,10 @@ $ErrorActionPreference = 'Stop'
 Add-Type -Namespace DoppelSpike -Name Native -MemberDefinition @'
 [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
 public static extern int GetCurrentPackageFullName(ref int length, System.Text.StringBuilder name);
+[DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern IntPtr CommandLineToArgvW(string commandLine, out int count);
+[DllImport("kernel32.dll")]
+public static extern IntPtr LocalFree(IntPtr memory);
 '@
 
 # $null when this process has no package identity.
@@ -56,12 +60,82 @@ function Get-SpikeDir([ValidateSet('ClaudeData', 'Roaming')][string]$Root) {
     else { Join-Path $env:APPDATA 'Doppel-spike' }
 }
 
-# Main processes (no --type=) started with exactly this data folder.
+# The command line split by Windows' own rules, without the executable.
+function Split-CommandLine([string]$CommandLine) {
+    $count = 0
+    $list = [DoppelSpike.Native]::CommandLineToArgvW($CommandLine, [ref]$count)
+    if ($list -eq [IntPtr]::Zero) { throw 'CommandLineToArgvW failed.' }
+    try {
+        for ($i = 1; $i -lt $count; $i++) {
+            [Runtime.InteropServices.Marshal]::PtrToStringUni(
+                [Runtime.InteropServices.Marshal]::ReadIntPtr($list, $i * [IntPtr]::Size))
+        }
+    } finally { [void][DoppelSpike.Native]::LocalFree($list) }
+}
+
+# Whether this is a main process (no --type) whose whole data folder is $DataDir. Nothing after "--" is a switch, and
+# the last --user-data-dir wins, as in Chromium.
+function Test-SpikeCommandLine([string]$CommandLine, [string]$DataDir) {
+    if (-not $CommandLine) { return $false }
+    $found = $null
+    foreach ($argument in @(Split-CommandLine $CommandLine)) {
+        if ($argument -eq '--') { break }
+        if ($argument -like '--type=*') { return $false }
+        if ($argument -like '--user-data-dir=*') { $found = $argument.Substring('--user-data-dir='.Length) }
+    }
+    $null -ne $found -and $found.TrimEnd('\') -eq $DataDir.TrimEnd('\')
+}
+
 function Get-SpikeProcess([string]$DataDir) {
-    $pattern = '--user-data-dir="?' + [regex]::Escape($DataDir) + '("|\s|$)'
-    @(Get-CimInstance Win32_Process -Filter "Name='claude.exe'" | Where-Object {
-            $_.CommandLine -and $_.CommandLine -notmatch '--type=' -and $_.CommandLine -match $pattern
-        })
+    @(Get-CimInstance Win32_Process -Filter "Name='claude.exe'" |
+            Where-Object { Test-SpikeCommandLine $_.CommandLine $DataDir })
+}
+
+# Registry changes under HKCU that can be undone without touching what others wrote meanwhile.
+# $Changes lists, in order, every key created and every value written.
+function Set-OwnedValue($Changes, [string]$Path, [string]$Name, [string]$Value) {
+    $current = ''
+    foreach ($part in $Path.Split('\')) {
+        $current = if ($current) { "$current\$part" } else { $part }
+        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($current)
+        if ($key) { $key.Dispose(); continue }
+        [void]$Changes.Add(@{ Type = 'Key'; Path = $current })
+        [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($current).Dispose()
+    }
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($Path, $true)
+    try {
+        $existed = $key.GetValueNames() -contains $Name
+        $change = @{ Type = 'Value'; Path = $Path; Name = $Name; Value = $Value; Existed = $existed }
+        if ($existed) {
+            $change.Before = $key.GetValue($Name, $null, 'DoNotExpandEnvironmentNames')
+            $change.Kind = $key.GetValueKind($Name)
+        }
+        [void]$Changes.Add($change)
+        $key.SetValue($Name, $Value, 'String')
+    } finally { $key.Dispose() }
+}
+
+# Newest first: our values while they are still ours, then the keys we created, only once empty.
+function Undo-OwnedChange($Changes) {
+    for ($i = $Changes.Count - 1; $i -ge 0; $i--) {
+        $change = $Changes[$i]
+        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($change.Path, $change.Type -eq 'Value')
+        if (-not $key) { continue }
+        try {
+            if ($change.Type -eq 'Key') {
+                $empty = $key.SubKeyCount -eq 0 -and $key.ValueCount -eq 0
+            } elseif ($key.GetValue($change.Name, $null, 'DoNotExpandEnvironmentNames') -cne $change.Value) {
+                "left alone, not ours any more: $($change.Path) [$($change.Name)]"
+            } elseif ($change.Existed) {
+                $key.SetValue($change.Name, $change.Before, $change.Kind)
+            } else { $key.DeleteValue($change.Name, $false) }
+        } finally { $key.Dispose() }
+        if ($change.Type -eq 'Key') {
+            # DeleteSubKey refuses a key that has subkeys.
+            if ($empty) { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKey($change.Path, $false) }
+            else { "left alone, not empty: $($change.Path)" }
+        }
+    }
 }
 
 function Confirm-Spike([string]$What) {
