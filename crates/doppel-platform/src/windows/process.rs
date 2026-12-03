@@ -125,7 +125,7 @@ pub(super) fn is_profile_locked(data_dir: &Path) -> bool {
         .is_err_and(|e| e.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
 }
 
-struct Process(HANDLE);
+pub(super) struct Process(HANDLE);
 
 impl Drop for Process {
     fn drop(&mut self) {
@@ -135,7 +135,7 @@ impl Drop for Process {
 }
 
 impl Process {
-    fn open(pid: u32) -> Option<Self> {
+    pub(super) fn open(pid: u32) -> Option<Self> {
         let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
         // SAFETY: no pointers are passed.
         unsafe { OpenProcess(access, false, pid) }.ok().map(Self)
@@ -157,7 +157,7 @@ impl Process {
         .map(|()| start)
     }
 
-    fn has_exited(&self) -> bool {
+    pub(super) fn has_exited(&self) -> bool {
         // SAFETY: the handle is open.
         unsafe { WaitForSingleObject(self.0, 0) }.0 == 0
     }

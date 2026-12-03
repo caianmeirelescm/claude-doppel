@@ -153,6 +153,9 @@ mod imp {
         );
         assert!(env.platform.is_running(&env.instance).unwrap());
         assert_eq!(env.platform.processes(&env.instance).len(), 1);
+        // It stays with the instance.
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(child.try_wait().unwrap().is_none());
         fs::write(env.root.join("stop"), "").unwrap();
         assert!(wait(|| !env.platform.is_running(&env.instance).unwrap()));
         assert!(wait(|| env.platform.processes(&env.instance).is_empty()));

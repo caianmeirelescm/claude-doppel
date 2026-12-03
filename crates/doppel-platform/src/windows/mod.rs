@@ -10,7 +10,9 @@ mod launch;
 mod package;
 mod process;
 mod recycle;
+mod resident;
 mod shortcut;
+mod window;
 
 use std::ffi::OsString;
 use std::fs;
@@ -214,6 +216,15 @@ impl WindowsPlatform {
             return launch::run(&exe, &start).map_err(|e| Error::io(&exe, e));
         }
         launch::claude(&self.roots.local, &package, &start)
+    }
+
+    /// Stays with a started instance until it ends, giving its windows their own taskbar button; returns at once when
+    /// another process does that already. Used by the launcher.
+    pub fn attend(&self, instance: &Instance) {
+        let icon = Self::own_link(&instance.app_path, instance).map(|link| link.icon);
+        let icon = icon.ok().filter(|icon| icon.is_file());
+        let brand = window::Brand::of(instance, &self.installed_launcher(), icon.as_deref());
+        resident::attend(self, instance, &brand);
     }
 
     /// The main processes of `instance`.

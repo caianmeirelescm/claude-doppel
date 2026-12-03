@@ -2,6 +2,7 @@
 //!
 //! It starts the installed Claude on the data folder of the instance, and never without one: that would open the
 //! account of the official app. There is nothing to rebuild when Claude updates, so nothing is checked.
+//! Then it stays until that Claude ends, to give its windows their own taskbar button.
 //!
 //! Test hooks: `DOPPEL_DRY_RUN=1` prints the decision instead of starting anything, `DOPPEL_TEST_NO_UI=1` prints errors
 //! instead of showing them, `DOPPEL_TEST_ROOT` keeps the backend below a folder, `DOPPEL_HOME` is the store folder.
@@ -61,7 +62,9 @@ fn open(id: Uuid, rest: &[OsString]) -> Result<(), String> {
     }
     platform
         .start_claude(instance, rest)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    platform.attend(instance);
+    Ok(())
 }
 
 fn fail(message: &str) -> ExitCode {
