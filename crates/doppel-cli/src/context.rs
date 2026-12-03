@@ -42,9 +42,13 @@ pub fn choose_apps_dir(system: &Path, user: Option<&Path>) -> PathBuf {
 }
 
 /// The default folder for new instance apps on this machine: `/Applications` if writable, else `~/Applications`
-/// (same rule as `install.sh`). Anything the user configured (`--apps-dir`, `DOPPEL_APPS_DIR`) wins over this.
+/// (same rule as `install.sh`). On Windows it is a folder of the Start menu. Anything the user configured (`--apps-dir`, `DOPPEL_APPS_DIR`) wins over this.
 #[must_use]
 pub fn default_apps_dir() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(dir) = doppel_platform::windows::default_dest_dir() {
+        return dir;
+    }
     let user = std::env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|home| home.is_absolute())

@@ -18,15 +18,16 @@ use doppel_core::{Error, Instance, InstanceLock, Result};
 use fs4::{FileExt, TryLockError};
 
 /// Folder (inside the Doppel home) that holds the lock files.
-pub(super) const LOCK_DIR_NAME: &str = "locks";
+pub(crate) const LOCK_DIR_NAME: &str = "locks";
 
 /// What an instance's lock and staging names are keyed by: its id without dashes (32 hex digits).
-pub(super) fn id_key(instance: &Instance) -> String {
+pub(crate) fn id_key(instance: &Instance) -> String {
     instance.id.simple().to_string()
 }
 
 /// Whether `key` is an [`id_key`]; staging folders are parsed back to one, and it ends up in a file name.
-pub(super) fn is_id_key(key: &str) -> bool {
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn is_id_key(key: &str) -> bool {
     key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -48,7 +49,7 @@ fn open(dir: &Path, key: &str) -> Result<(File, PathBuf)> {
 
 /// Holds the build lock of one instance until dropped.
 #[derive(Debug)]
-pub(super) struct BuildLock {
+pub(crate) struct BuildLock {
     file: File,
 }
 
@@ -62,7 +63,7 @@ impl Drop for BuildLock {
 impl InstanceLock for BuildLock {}
 
 /// Takes the build lock of `instance`, or fails at once when another build of it is running.
-pub(super) fn acquire(dir: &Path, instance: &Instance) -> Result<BuildLock> {
+pub(crate) fn acquire(dir: &Path, instance: &Instance) -> Result<BuildLock> {
     let (file, path) = open(dir, &id_key(instance))?;
     match FileExt::try_lock(&file) {
         Ok(()) => Ok(BuildLock { file }),
@@ -77,7 +78,8 @@ pub(super) fn acquire(dir: &Path, instance: &Instance) -> Result<BuildLock> {
 
 /// Whether a live build holds the lock of the instance with this id key. Errors count as "yes": when in doubt,
 /// whatever belongs to that build is left alone.
-pub(super) fn is_held(dir: &Path, key: &str) -> bool {
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn is_held(dir: &Path, key: &str) -> bool {
     let Ok((file, _)) = open(dir, key) else {
         return true;
     };
