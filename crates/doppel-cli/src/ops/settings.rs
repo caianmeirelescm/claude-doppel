@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use doppel_core::{Settings, SigningChoice};
+use doppel_core::{BaseApp, Settings, SigningChoice};
 use serde::Serialize;
 
 use crate::context::Context;
@@ -84,6 +84,18 @@ pub fn get(ctx: &Context) -> Result<SettingsView> {
     Ok(view(&ctx.settings()?))
 }
 
+/// Saves `base` as the official app to use. A packaged app moves with every update, so its family is what is kept,
+/// never its path.
+pub fn use_base(ctx: &Context, base: &BaseApp) -> Result<Settings> {
+    Ok(ctx.store.update_settings(|s| {
+        s.base_app_path = match base.package_family {
+            Some(_) => None,
+            None => Some(base.path.clone()),
+        };
+        s.base_package_family = base.package_family.clone();
+    })?)
+}
+
 /// Changes one setting and returns the settings afterwards.
 ///
 /// * `base-app-path`: a path, or `auto` to autodetect;
@@ -92,13 +104,21 @@ pub fn get(ctx: &Context) -> Result<SettingsView> {
 /// * `default-update-check`: `on` or `off`.
 pub fn set(ctx: &Context, key: &str, value: &str) -> Result<SettingsView> {
     let updated = match key {
-        "base-app-path" => {
-            let path = match value.trim() {
-                "" | "auto" | "none" => None,
-                text => Some(expand_path(std::path::Path::new(text))?),
-            };
-            ctx.store.update_settings(|s| s.base_app_path = path)?
-        }
+        "base-app-path" => match value.trim() {
+            "" | "auto" | "none" => ctx.store.update_settings(|s| {
+                s.base_app_path = None;
+                s.base_package_family = None;
+            })?,
+            text => {
+                let path = expand_path(std::path::Path::new(text))?;
+                if ctx.platform().strategy().needs_rebuild_on_update() {
+                    ctx.store
+                        .update_settings(|s| s.base_app_path = Some(path))?
+                } else {
+                    use_base(ctx, &ctx.platform().validate_base(&path)?)?
+                }
+            }
+        },
         "signing" => {
             let choice = parse_signing(value)?;
             ctx.store.update_settings(|s| s.signing = choice)?
@@ -140,6 +160,29 @@ mod tests {
         }
         assert!(parse_signing("identity:").is_err());
         assert!(parse_signing("other").is_err());
+    }
+
+    #[test]
+    fn a_packaged_app_is_remembered_by_its_family_and_found_after_an_update() {
+        let env = Env::new();
+        env.log.lock().unwrap().package_family = Some("Claude_x".to_owned());
+        let version_a = env.dir.path().join("Claude_1.0.0.0");
+        std::fs::create_dir_all(&version_a).unwrap();
+        set(&env.ctx, "base-app-path", version_a.to_str().unwrap()).unwrap();
+        let settings = env.ctx.settings().unwrap();
+        assert_eq!(settings.base_app_path, None);
+        assert_eq!(settings.base_package_family.as_deref(), Some("Claude_x"));
+        std::fs::remove_dir_all(&version_a).unwrap();
+        assert!(env.ctx.require_base().is_ok());
+
+        // A path pinned before this rule does not hide the installed app either.
+        env.ctx
+            .store
+            .update_settings(|s| s.base_app_path = Some(version_a.clone()))
+            .unwrap();
+        assert!(env.ctx.require_base().is_ok());
+        set(&env.ctx, "base-app-path", "auto").unwrap();
+        assert_eq!(env.ctx.settings().unwrap().base_package_family, None);
     }
 
     #[test]

@@ -250,11 +250,12 @@ impl Context {
 
     /// Finds the official Claude app, or fails with [`CliError::BaseMissing`].
     ///
-    /// A `base_app_path` setting that points at nothing counts as "not installed" too.
+    /// A `base_app_path` setting that points at nothing counts as "not installed" too, where instances are copies
+    /// of that app.
     pub fn require_base(&self) -> Result<BaseApp> {
         let settings = self.settings()?;
         if let Some(path) = &settings.base_app_path {
-            if !path.exists() {
+            if self.platform.strategy().needs_rebuild_on_update() && !path.exists() {
                 return Err(CliError::BaseMissing);
             }
         }

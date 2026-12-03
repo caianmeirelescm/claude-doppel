@@ -529,18 +529,19 @@ fn shortcut_checks(platform: &dyn Platform, instance: &Instance) -> Vec<Check> {
             ),
         ));
     }
-    checks.push(data_dir_check(instance));
+    checks.push(data_dir_check(instance, &data.physical));
     checks
 }
 
-fn data_dir_check(instance: &Instance) -> Check {
+/// `data_dir` is where the files really are.
+fn data_dir_check(instance: &Instance, data_dir: &Path) -> Check {
     let scope = instance.name.as_str();
-    if instance.data_dir.is_dir() {
+    if data_dir.is_dir() {
         check(
             scope,
             "data directory",
             CheckStatus::Pass,
-            instance.data_dir.display().to_string(),
+            data_dir.display().to_string(),
         )
     } else {
         check(
@@ -549,7 +550,7 @@ fn data_dir_check(instance: &Instance) -> Check {
             CheckStatus::Warn,
             format!(
                 "{} does not exist yet (created on the first launch)",
-                instance.data_dir.display()
+                data_dir.display()
             ),
         )
     }
@@ -636,7 +637,7 @@ fn instance_checks(instance: &Instance, base: Option<&Version>) -> Vec<Check> {
         ),
     });
 
-    checks.push(data_dir_check(instance));
+    checks.push(data_dir_check(instance, &instance.data_dir));
     checks
 }
 
@@ -710,6 +711,46 @@ mod tests {
         format!(
             "{{\"name\": \"{name}\", \"description\": \"x\", \"path\": \"{binary}\", \"type\": \"stdio\"}}"
         )
+    }
+
+    #[test]
+    fn redirected_data_is_looked_for_where_it_really_is() {
+        let env = crate::ops::testing::Env::new();
+        let instance = env
+            .ctx
+            .store
+            .add(doppel_core::NewInstance {
+                name: "Work".to_owned(),
+                icon: doppel_core::IconSpec::default(),
+                update_check: None,
+                claude_config_dir: None,
+                placement: doppel_core::Placement::Derived {
+                    app_path: env.ctx.app_path_for("Work"),
+                    data: env.ctx.data_layout(),
+                },
+            })
+            .unwrap();
+        let physical = env.dir.path().join("package").join("work");
+        {
+            let mut log = env.log.lock().unwrap();
+            log.package_family = Some("Claude_x".to_owned());
+            log.physical_data = Some(physical.clone());
+        }
+        let status = || {
+            let checks = shortcut_checks(env.ctx.platform(), &instance);
+            assert!(checks.iter().any(|c| c.name == "data location"));
+            let found = checks.iter().find(|c| c.name == "data directory").unwrap();
+            found.status
+        };
+        fs::create_dir_all(&instance.data_dir).unwrap();
+        assert_eq!(
+            status(),
+            CheckStatus::Warn,
+            "only the logical folder exists"
+        );
+        fs::remove_dir_all(&instance.data_dir).unwrap();
+        fs::create_dir_all(&physical).unwrap();
+        assert_eq!(status(), CheckStatus::Pass);
     }
 
     #[test]

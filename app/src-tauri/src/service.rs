@@ -602,18 +602,18 @@ pub fn validate_base_app(path: &Path) -> ApiResult<BaseInfo> {
 /// Validates the app the user picked as the base and saves it in the settings.
 pub fn pick_base_app(ctx: &Context, path: &Path) -> ApiResult<BaseInfo> {
     let path = ops::expand_path(path)?;
-    let base = if ctx.platform().strategy().needs_rebuild_on_update() {
-        validate_base_app(&path)?
-    } else {
-        let base = ctx.platform().validate_base(&path)?;
-        BaseInfo {
-            path: base.path,
-            version: base.version.to_string(),
-        }
-    };
-    ctx.store
-        .update_settings(|s| s.base_app_path = Some(path.clone()))?;
-    Ok(base)
+    if ctx.platform().strategy().needs_rebuild_on_update() {
+        let base = validate_base_app(&path)?;
+        ctx.store
+            .update_settings(|s| s.base_app_path = Some(path.clone()))?;
+        return Ok(base);
+    }
+    let base = ctx.platform().validate_base(&path)?;
+    settings::use_base(ctx, &base)?;
+    Ok(BaseInfo {
+        path: base.path,
+        version: base.version.to_string(),
+    })
 }
 
 // ---------------------------------------------------------------------------------------------

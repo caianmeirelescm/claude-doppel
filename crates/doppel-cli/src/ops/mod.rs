@@ -185,6 +185,8 @@ pub(crate) mod testing {
         pub delete_warnings: Vec<String>,
         /// Package family of the official app; set, the backend makes shortcuts instead of copies.
         pub package_family: Option<String>,
+        /// Where the data of every instance really is, when that is not its data folder.
+        pub physical_data: Option<PathBuf>,
     }
 
     /// The fake per-instance lock: it only exists once per instance, like the real one.
@@ -247,6 +249,19 @@ pub(crate) mod testing {
         }
         fn base_version(&self) -> CoreResult<Version> {
             Ok(self.discover_base()?.version)
+        }
+        fn validate_base(&self, path: &Path) -> CoreResult<BaseApp> {
+            Ok(BaseApp {
+                path: path.to_path_buf(),
+                ..self.discover_base()?
+            })
+        }
+        fn data_locations(&self, instance: &Instance) -> doppel_core::DataLocations {
+            let physical = self.log.lock().unwrap().physical_data.clone();
+            doppel_core::DataLocations {
+                logical: instance.data_dir.clone(),
+                physical: physical.unwrap_or_else(|| instance.data_dir.clone()),
+            }
         }
         fn build(
             &self,
