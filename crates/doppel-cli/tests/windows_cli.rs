@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
 
@@ -42,7 +42,12 @@ impl Env {
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_doppel"))
+        self.command(args).output().unwrap()
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_doppel"));
+        command
             .args(args)
             .env_remove("DOPPEL_APPS_DIR")
             .env_remove("DOPPEL_DATA_ROOT")
@@ -50,9 +55,8 @@ impl Env {
             .env("DOPPEL_HOME", self.root.join("home"))
             .env("DOPPEL_LAUNCHER", self.root.join("launcher.exe"))
             .env("DOPPEL_DRY_RUN", "1")
-            .env("DOPPEL_TEST_NO_UI", "1")
-            .output()
-            .unwrap()
+            .env("DOPPEL_TEST_NO_UI", "1");
+        command
     }
 
     fn ok(&self, args: &[&str]) -> String {
@@ -142,6 +146,36 @@ fn an_instance_lives_from_create_to_delete() {
     assert!(!env.data("work").exists());
     assert!(env.root.join(r"recycled\Doppel-work").is_dir());
     assert_eq!(env.shortcuts(), ["Home.lnk"]);
+}
+
+#[test]
+fn a_sign_in_link_is_read_from_standard_input_and_never_printed() {
+    use std::io::Write;
+    let env = Env::new();
+    env.ok(&["create", "--name", "Work"]);
+    for (link, taken) in [
+        ("claude://login?code=SECRET", true),
+        ("https://SECRET", false),
+    ] {
+        let mut child = env
+            .command(&["login", "work", "--paste"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(link.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.success(), taken, "{output:?}");
+        for text in [&output.stdout, &output.stderr] {
+            assert!(!String::from_utf8_lossy(text).contains("SECRET"));
+        }
+    }
 }
 
 #[test]

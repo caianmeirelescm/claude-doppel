@@ -225,6 +225,15 @@ pub async fn login_execute(
     .await
 }
 
+/// Hands a pasted sign-in link to an instance.
+#[tauri::command]
+pub async fn login_paste(state: State<'_, AppState>, key: String, link: String) -> ApiResult<()> {
+    with_context(state.inner(), move |ctx| {
+        service::login_paste(ctx, &key, &link)
+    })
+    .await
+}
+
 /// Checks every instance and the environment.
 #[tauri::command]
 pub async fn doctor(state: State<'_, AppState>) -> ApiResult<DoctorReport> {

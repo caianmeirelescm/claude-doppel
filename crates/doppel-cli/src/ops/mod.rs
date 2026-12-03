@@ -362,6 +362,11 @@ pub(crate) mod testing {
                 .push(format!("launch {}", instance.name));
             Ok(())
         }
+        fn open_link(&self, instance: &Instance, link: &doppel_core::LoginLink) -> CoreResult<()> {
+            let event = format!("link {} {}", instance.name, link.reveal());
+            self.log.lock().unwrap().events.push(event);
+            Ok(())
+        }
         fn launch_skipping_update_check(&self, instance: &Instance) -> CoreResult<()> {
             self.log
                 .lock()

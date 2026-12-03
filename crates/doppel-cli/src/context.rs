@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use doppel_core::{BaseApp, DataLayout, Instance, Platform, QuitMode, Settings, Store};
+use doppel_core::{BaseApp, DataLayout, Instance, LoginLink, Platform, QuitMode, Settings, Store};
 
 use crate::backend;
 use crate::error::{CliError, Result};
@@ -287,6 +287,15 @@ impl Context {
             return Ok(());
         }
         Ok(self.platform.launch_skipping_update_check(instance)?)
+    }
+
+    /// Hands a sign-in link to an instance (or only prints that it would, without the link, in dry-run mode).
+    pub fn open_link(&self, instance: &Instance, link: &LoginLink) -> Result<()> {
+        if self.dry_run {
+            println!("dry-run: sign in {}", instance.app_path.display());
+            return Ok(());
+        }
+        Ok(self.platform.open_link(instance, link)?)
     }
 
     /// Asks an instance to quit (or only prints that it would, in dry-run mode).

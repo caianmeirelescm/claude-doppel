@@ -10,7 +10,7 @@
 //! Quitting the official Claude app can interrupt the user's work, so this module only *plans*
 //! ([`login_plan`]) and the caller decides when to [`login_execute`], after asking.
 
-use doppel_core::{BaseApp, Instance, LoginMode};
+use doppel_core::{BaseApp, Instance, LoginLink, LoginMode};
 
 use crate::context::Context;
 use crate::error::Result;
@@ -115,6 +115,20 @@ pub fn login_execute(ctx: &Context, plan: &LoginPlan) -> Result<LoginOutcome> {
     })
 }
 
+/// Hands a pasted sign-in link to an instance. The link is never printed, stored or logged.
+pub fn paste_link(ctx: &Context, key: &str, text: &str) -> Result<Instance> {
+    let target = ctx.store.find(key)?;
+    if ctx.platform().login_mode() != LoginMode::PasteLink {
+        return Err(doppel_core::Error::Unsupported(
+            "pasting a sign-in link on this system".to_owned(),
+        )
+        .into());
+    }
+    let link = LoginLink::parse(text)?;
+    ctx.open_link(&target, &link)?;
+    Ok(target)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::create::{CreateRequest, create};
@@ -137,6 +151,24 @@ mod tests {
         )
         .unwrap()
         .instance
+    }
+
+    #[test]
+    fn a_pasted_link_reaches_only_its_instance() {
+        let env = Env::new();
+        made(&env, "Work");
+        assert!(
+            paste_link(&env.ctx, "work", "claude://x").is_err(),
+            "copies do not need it"
+        );
+        env.log.lock().unwrap().package_family = Some("Claude_x".to_owned());
+        assert!(paste_link(&env.ctx, "work", "https://x").is_err());
+        assert!(paste_link(&env.ctx, "other", "claude://x").is_err());
+        paste_link(&env.ctx, "work", " claude://login?code=1 ").unwrap();
+        assert_eq!(
+            env.events(),
+            ["build Work", "link Work claude://login?code=1"]
+        );
     }
 
     #[test]

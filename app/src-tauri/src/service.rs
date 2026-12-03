@@ -539,6 +539,12 @@ pub fn login_execute(
     })
 }
 
+/// Hands a pasted sign-in link to an instance.
+pub fn login_paste(ctx: &Context, key: &str, link: &str) -> ApiResult<()> {
+    login::paste_link(ctx, key, link)?;
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------------------------
 // Doctor and settings
 // ---------------------------------------------------------------------------------------------

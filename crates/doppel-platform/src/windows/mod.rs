@@ -21,8 +21,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use doppel_core::paths::{lowercase_parts, resolve, same_app};
 use doppel_core::{
     BaseApp, BuildOptions, BuildOutcome, BuildStep, DataLayout, DataLocations, Error, Instance,
-    InstanceHealth, InstanceLock, InstanceStrategy, LocalSigningStatus, LoginMode, Platform,
-    ProgressFn, QuitMode, Result, SigningIdentity, Version,
+    InstanceHealth, InstanceLock, InstanceStrategy, LocalSigningStatus, LoginLink, LoginMode,
+    Platform, ProgressFn, QuitMode, Result, SigningIdentity, Version,
 };
 
 pub use launch::Start;
@@ -562,6 +562,13 @@ impl Platform for WindowsPlatform {
 
     fn launch(&self, instance: &Instance) -> Result<()> {
         let args = [INSTANCE_FLAG.to_owned(), instance.id.to_string()];
+        launch::launcher(&self.installed_launcher(), &args)
+    }
+
+    fn open_link(&self, instance: &Instance, link: &LoginLink) -> Result<()> {
+        // The launcher passes on what follows the instance; nothing after `--` is a switch.
+        let args =
+            [INSTANCE_FLAG, &instance.id.to_string(), "--", link.reveal()].map(str::to_owned);
         launch::launcher(&self.installed_launcher(), &args)
     }
 

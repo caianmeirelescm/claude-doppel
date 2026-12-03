@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
+use crate::login_link::LoginLink;
 use crate::model::{DataLayout, IconSpec, Instance, SigningChoice};
 use crate::paths;
 use crate::version::Version;
@@ -334,6 +335,14 @@ pub struct DataLocations {
 }
 
 impl DataLocations {
+    /// Whether there is anything at either place.
+    #[must_use]
+    pub fn exists(&self) -> bool {
+        [&self.logical, &self.physical]
+            .iter()
+            .any(|path| path.symlink_metadata().is_ok())
+    }
+
     /// Whether the files are not where the recorded path says.
     #[must_use]
     pub fn is_redirected(&self) -> bool {
@@ -513,6 +522,13 @@ pub trait Platform: Send + Sync {
     /// the same prompt does not come straight back. Backends that cannot pass an environment just open it.
     fn launch_skipping_update_check(&self, instance: &Instance) -> Result<()> {
         self.launch(instance)
+    }
+
+    /// Hands a sign-in link to an instance, opening it if needed (see [`LoginMode::PasteLink`]).
+    fn open_link(&self, _instance: &Instance, _link: &LoginLink) -> Result<()> {
+        Err(crate::Error::Unsupported(
+            "pasting a sign-in link on this system".to_owned(),
+        ))
     }
 
     /// Lists the code-signing identities usable for [`SigningChoice::Identity`].

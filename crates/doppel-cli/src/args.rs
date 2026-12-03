@@ -352,6 +352,10 @@ pub struct LoginArgs {
     /// Do not ask before quitting the other Claude apps.
     #[arg(long, short = 'y', action = ArgAction::SetTrue)]
     pub yes: bool,
+
+    /// Read the sign-in link (claude://…) from standard input and hand it to the instance (Windows).
+    #[arg(long, action = ArgAction::SetTrue, conflicts_with = "yes")]
+    pub paste: bool,
 }
 
 /// `signing`.
