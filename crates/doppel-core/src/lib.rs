@@ -2,6 +2,7 @@
 //! `Platform` trait that each operating-system backend implements.
 //!
 //! * [`model`]: [`Instance`], [`IconSpec`], [`Settings`], [`SigningChoice`].
+//! * [`login_link`]: the sign-in link the user pastes where nothing else can deliver it.
 //! * [`paths`]: comparing folders by identity (symlinks, letter case) rather than by spelling.
 //! * [`slug`]: name validation, slugs and the identifiers derived from them.
 //! * [`version`]: numeric comparison of dotted versions such as `7.37095.0`.
@@ -12,6 +13,7 @@
 //! crate contains no operating-system specific code. It must stay buildable on macOS, Windows and Linux.
 
 pub mod error;
+pub mod login_link;
 pub mod model;
 pub mod paths;
 pub mod platform;
@@ -20,6 +22,7 @@ pub mod store;
 pub mod version;
 
 pub use error::{Error, NameError, Result};
+pub use login_link::LoginLink;
 pub use model::{
     ColorPair, DEFAULT_MAX_INSTANCES, DataLayout, IconKind, IconSpec, Instance, KeptProfile,
     MAX_INSTANCES_CEILING, NewInstance, Placement, Rgb, Settings, SigningChoice, palette,

@@ -91,14 +91,16 @@
         >
           <Icon name="plus" />{t.emptyCta}
         </button>
-        <button
-          type="button"
-          class="btn btn-quiet"
-          disabled={!store.canBuild}
-          onclick={() => store.startImport()}
-        >
-          {strings.header.importCopy}
-        </button>
+        {#if !store.shortcut}
+          <button
+            type="button"
+            class="btn btn-quiet"
+            disabled={!store.canBuild}
+            onclick={() => store.startImport()}
+          >
+            {strings.header.importCopy}
+          </button>
+        {/if}
       </div>
     </div>
   {:else}
@@ -117,7 +119,7 @@
           >
             <span class="tile-plus"><Icon name="plus" size={16} /></span>
             <span class="tile-title">{strings.header.newInstance}</span>
-            <span class="tile-hint">{t.tileHint}</span>
+            {#if t.tileHint}<span class="tile-hint">{t.tileHint}</span>{/if}
           </button>
         </li>
       {/if}

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
+use crate::login_link::LoginLink;
 use crate::model::{DataLayout, IconSpec, Instance, SigningChoice};
 use crate::paths;
 use crate::version::Version;
@@ -307,9 +308,8 @@ pub enum QuitMode {
 pub enum LoginMode {
     /// Every other running Claude is quit first, so only the instance can take the callback (macOS).
     QuitOthers,
-    /// The callback is routed to the instance for the duration of the sign-in.
-    Routed,
-    /// The user pastes the callback link.
+    /// Nothing is quit: the user signs in inside the instance with an e-mail code, or pastes the callback link
+    /// (Windows, where the link always reaches the official app).
     PasteLink,
 }
 
@@ -332,9 +332,26 @@ pub struct DataLocations {
     /// The folder that really holds the files. It differs from `logical` when the system redirects the writes of
     /// a packaged app (Windows).
     pub physical: PathBuf,
+    /// Other copies, which the app does not use as it is installed now.
+    pub elsewhere: Vec<PathBuf>,
 }
 
 impl DataLocations {
+    /// Whether there is anything at any place.
+    #[must_use]
+    pub fn exists(&self) -> bool {
+        [&self.logical, &self.physical]
+            .into_iter()
+            .chain(&self.elsewhere)
+            .any(|path| path.symlink_metadata().is_ok())
+    }
+
+    /// Whether there is a folder that the app would use. Links are followed: one into nowhere does not count.
+    #[must_use]
+    pub fn is_usable(&self) -> bool {
+        self.physical.is_dir() || self.logical.is_dir()
+    }
+
     /// Whether the files are not where the recorded path says.
     #[must_use]
     pub fn is_redirected(&self) -> bool {
@@ -412,11 +429,12 @@ pub trait Platform: Send + Sync {
         DataLayout::new(data_root)
     }
 
-    /// Where the data of `instance` is. Default: exactly where it is recorded.
-    fn data_locations(&self, instance: &Instance) -> DataLocations {
+    /// Where the data recorded at `data_dir` is. Default: exactly there.
+    fn data_locations(&self, data_dir: &Path) -> DataLocations {
         DataLocations {
-            logical: instance.data_dir.clone(),
-            physical: instance.data_dir.clone(),
+            logical: data_dir.to_path_buf(),
+            physical: data_dir.to_path_buf(),
+            elsewhere: Vec::new(),
         }
     }
 
@@ -514,6 +532,13 @@ pub trait Platform: Send + Sync {
     /// the same prompt does not come straight back. Backends that cannot pass an environment just open it.
     fn launch_skipping_update_check(&self, instance: &Instance) -> Result<()> {
         self.launch(instance)
+    }
+
+    /// Hands a sign-in link to an instance, opening it if needed (see [`LoginMode::PasteLink`]).
+    fn open_link(&self, _instance: &Instance, _link: &LoginLink) -> Result<()> {
+        Err(crate::Error::Unsupported(
+            "pasting a sign-in link on this system".to_owned(),
+        ))
     }
 
     /// Lists the code-signing identities usable for [`SigningChoice::Identity`].
@@ -692,7 +717,7 @@ mod tests {
 
         let mut made = instance(dir.path().join("X.app"));
         made.data_dir = dir.path().join("data");
-        let locations = platform.data_locations(&made);
+        let locations = platform.data_locations(&made.data_dir);
         assert_eq!(locations.logical, made.data_dir);
         assert!(!locations.is_redirected());
         assert_eq!(platform.health(&made).unwrap(), InstanceHealth::MissingApp);

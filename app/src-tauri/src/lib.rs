@@ -19,6 +19,8 @@ pub mod events;
 pub mod service;
 pub mod state;
 pub mod types;
+#[cfg(windows)]
+mod user_path;
 pub mod watcher;
 pub mod window;
 
@@ -71,6 +73,7 @@ pub fn run() {
             commands::quit_instance,
             commands::login_plan,
             commands::login_execute,
+            commands::login_paste,
             commands::doctor,
             commands::get_settings,
             commands::set_setting,

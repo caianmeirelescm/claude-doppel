@@ -150,7 +150,7 @@ pub fn rebuild(
                 // The launcher that asked for this rebuild has exited: do not leave the user without the app. The
                 // old launcher would offer the same update again (and loop forever if it keeps failing), so
                 // this one launch skips the prompt.
-                if instance.app_path.is_dir() {
+                if instance.app_path.exists() {
                     let _ = ctx.launch_skipping_update_check(&instance);
                 }
             }

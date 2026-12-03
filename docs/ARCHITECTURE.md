@@ -1,8 +1,8 @@
 # Architecture
 
 Doppel for Claude is a Cargo workspace plus a Svelte frontend. Everything that is specific to an operating system
-sits behind one trait, so the core, the command line tool and the interface are shared. Today only the macOS backend
-is implemented. See [PORTING.md](PORTING.md) for the others and [signing.md](signing.md) for the certificate.
+sits behind one trait, so the core, the command line tool and the interface are shared. macOS and Windows
+are implemented. See [PORTING.md](PORTING.md) for the others and [signing.md](signing.md) for the certificate.
 
 ## Layout
 
@@ -12,7 +12,7 @@ claude-doppel/
 ├── crates/
 │   ├── doppel-core/            model, store, versions, the Platform trait. No operating-system code.
 │   ├── doppel-icons/           renders instance icons (recolored star, custom image, badge) and .icns/.png
-│   ├── doppel-platform/        backends: macos/ (implemented), windows/ and linux/ (stubs behind cfg)
+│   ├── doppel-platform/        backends: macos/, windows/ and linux/ (a stub)
 │   ├── doppel-launcher/        the tiny binary that becomes the main executable of every instance
 │   └── doppel-cli/             the `doppel` tool and the operations layer that the app also calls
 ├── app/
@@ -28,7 +28,7 @@ claude-doppel/
 | ------------------ | ------------------------------------------------------------------------------------------------------- |
 | `doppel-core`      | `Instance`, `Settings`, `IconSpec`, the JSON `Store` with a file lock, version comparison, slugs and bundle ids, the `Platform` trait and its `BuildStep`s |
 | `doppel-icons`     | Pure image code: recolors the base app's icon, crops a user image into a squircle, draws the badge, writes `.icns` |
-| `doppel-platform`  | `MacPlatform`: discovery, clone copy, plist editing, signing, verification, atomic swap, Launch Services, processes, the local certificate |
+| `doppel-platform`  | `MacPlatform`: discovery, clone copy, plist editing, signing, verification, atomic swap, Launch Services, processes, the local certificate. `WindowsPlatform`: package discovery, shortcuts, launch, processes, Recycle Bin, taskbar identity |
 | `doppel-launcher`  | Runs when an instance is opened: update check, dialog, `exec` of the real binary                         |
 | `doppel-cli`       | `clap` definition, the operations (`list`, `create`, ..., `doctor`), rendering, `--json`, exit codes     |
 | `app/src-tauri`    | Tauri commands (async wrappers with a build lock), progress events, a watcher for Claude being installed, the "install `doppel` command" link |
@@ -186,8 +186,31 @@ in the app's `Info.plist` as a fallback for when the store cannot be read.
   never overwrites a regular file, replaces a link to elsewhere only on request, and takes its folders as parameters
   so tests use temporary directories. The CLI resolves its own symlink to find the launcher next to the real file.
 - **The app itself** is signed ad-hoc by Tauri in releases for now. Developer ID signing and notarization are planned.
-- Windows and Linux builds of the app compile in CI, but only macOS can manage instances (`supported: false` elsewhere
-  shows a message).
+- On Windows the sidecars sit next to the app, the interface uses `theme-windows.css` and `strings.windows.ts`, and
+  `user_path.rs` adds the install folder to the user `PATH` on request.
+- The Linux build compiles in CI but cannot manage instances (`supported: false` shows a message).
+
+## Windows
+
+`InstanceStrategy::Shortcut`: no copy, no signing, never outdated (`BuildOutcome.built_from_version` is `None`).
+
+- **Base.** Found by a fixed list of package families, through the package API.
+- **Build.** Validate, Wrap, Icon, Swap, Register. `%LOCALAPPDATA%\Doppel\bin` holds one copy of the launcher, replaced
+  by renaming because it may be running. The icon file has a hash in its name, because Explorer caches by path. The
+  `.lnk` runs the launcher with `--instance <uuid>` and has the AppUserModelID `Doppel.Instance.<uuid>`; its target and
+  its id prove that it is ours, and any other shortcut is never replaced or removed.
+- **Start.** The app execution alias of the family (stable across updates, keeps the package identity), then the
+  executable, then the activation manager (which takes no environment, so it is an error with `claude_config_dir`).
+  Always with `--user-data-dir`; the variables that could redirect Claude are removed.
+- **Data.** `%LOCALAPPDATA%\Claude-Data\Doppel-<slug>`, the only kind of folder that package virtualization leaves in
+  place and that the Cowork service can address. `guard.rs` refuses Claude's own folders.
+- **Running** means that Chromium's `lockfile` is held. **Quit** uses the Restart Manager by process, verified.
+  **Delete** refuses a running instance and only uses the Recycle Bin.
+- **Taskbar.** Claude sets one AppUserModelID for its process, so the launcher stays (one per instance) and sets the one
+  of the instance on each window, with what a pinned button starts. It leaves with Claude.
+- **Sign-in.** `LoginLink` validates a pasted `claude://` link and hands it to the instance. The link is never logged or
+  stored. No protocol handler is written.
+- **Context.** Operations that change something refuse to run where AppData is virtualized (a child of Claude).
 
 ## Build and release pipeline
 
@@ -201,4 +224,5 @@ pnpm -C app tauri build --bundles app,dmg frontend build, release build of the a
 
 `.github/workflows/ci.yml` runs the gates on macOS, Windows and Ubuntu. `.github/workflows/release.yml` runs on a
 `v*` tag (or by hand), repeats the gates on macOS, builds the bundle, and uploads the `.dmg`, a zipped `.app` and a
-checksum file to a draft GitHub Release. How to cut one is in [../CONTRIBUTING.md](../CONTRIBUTING.md#releasing).
+checksum file to a draft GitHub Release. The same workflow builds an NSIS installer (per user) on Windows x64 and
+ARM64 runners, and one `SHA256SUMS.txt` is written for all the files before they are published. How to cut one is in [../CONTRIBUTING.md](../CONTRIBUTING.md#releasing).

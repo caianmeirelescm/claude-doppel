@@ -146,108 +146,114 @@
         </dd>
       </div>
     </dl>
-    <div class="buttons">
-      <button type="button" class="btn" onclick={changeClaude}>
-        {t.changeLocation}
-      </button>
-      {#if store.settings?.base_app_path}
-        <button type="button" class="btn btn-quiet" onclick={autoClaude}>
-          {t.useAuto}
+    {#if !store.shortcut}
+      <div class="buttons">
+        <button type="button" class="btn" onclick={changeClaude}>
+          {t.changeLocation}
         </button>
-      {/if}
-    </div>
+        {#if store.settings?.base_app_path}
+          <button type="button" class="btn btn-quiet" onclick={autoClaude}>
+            {t.useAuto}
+          </button>
+        {/if}
+      </div>
+    {/if}
     {#if claudeError}<p class="error-text" role="alert">{claudeError}</p>{/if}
   </section>
 
-  <section class="panel section" aria-labelledby="{uid}-signing">
-    <h2 id="{uid}-signing">{t.signing}</h2>
-    <p class="muted">{t.signingLead}</p>
+  {#if !store.shortcut}
+    <section class="panel section" aria-labelledby="{uid}-signing">
+      <h2 id="{uid}-signing">{t.signing}</h2>
+      <p class="muted">{t.signingLead}</p>
 
-    <div class="status-line" data-ready={signing?.ready ?? false}>
-      <span class="dot" aria-hidden="true"></span>
-      <span>
-        {signing?.ready ? t.signingStatusReady : t.signingStatusNotReady}
-      </span>
-      {#if signing?.message}<span class="muted small">
-          · {signing.message}
-        </span>{/if}
-    </div>
-
-    <div role="radiogroup" aria-label={t.signing} class="choices">
-      <label class="choice">
-        <input
-          type="radio"
-          name="{uid}-signing"
-          checked={mode === "local"}
-          onchange={() => setSigning("doppel-local")}
-        />
+      <div class="status-line" data-ready={signing?.ready ?? false}>
+        <span class="dot" aria-hidden="true"></span>
         <span>
-          <span class="label">{t.signingLocal}</span>
-          <span class="hint">{t.signingLocalHint}</span>
+          {signing?.ready ? t.signingStatusReady : t.signingStatusNotReady}
         </span>
-      </label>
+        {#if signing?.message}<span class="muted small">
+            · {signing.message}
+          </span>{/if}
+      </div>
 
-      <label class="choice">
-        <input
-          type="radio"
-          name="{uid}-signing"
-          checked={mode === "identity"}
-          disabled={identities.length === 0}
-          onchange={() =>
-            identities[0] && setSigning(`identity:${identities[0].sha1}`)}
-        />
-        <span class="grow">
-          <span class="label">{t.signingOther}</span>
-          <span class="hint">
-            {identities.length === 0
-              ? t.signingNoIdentities
-              : t.signingOtherHint}
+      <div role="radiogroup" aria-label={t.signing} class="choices">
+        <label class="choice">
+          <input
+            type="radio"
+            name="{uid}-signing"
+            checked={mode === "local"}
+            onchange={() => setSigning("doppel-local")}
+          />
+          <span>
+            <span class="label">{t.signingLocal}</span>
+            <span class="hint">{t.signingLocalHint}</span>
           </span>
-          {#if identities.length > 0}
-            <select
-              class="select"
-              aria-label={t.signingOther}
-              value={identityValue}
-              onchange={(e) =>
-                e.currentTarget.value && setSigning(e.currentTarget.value)}
-            >
-              <option value="" disabled>{t.signingPick}</option>
-              {#each identities as identity (identity.sha1)}
-                <option value="identity:{identity.sha1}">
-                  {identity.name}
-                </option>
-              {/each}
-            </select>
-          {/if}
-        </span>
-      </label>
+        </label>
 
-      <label class="choice">
-        <input
-          type="radio"
-          name="{uid}-signing"
-          checked={mode === "adhoc"}
-          onchange={() => setSigning("adhoc")}
-        />
-        <span>
-          <span class="label">{t.signingAdhoc}</span>
-          <span class="hint">{t.signingAdhocHint}</span>
-        </span>
-      </label>
-    </div>
+        <label class="choice">
+          <input
+            type="radio"
+            name="{uid}-signing"
+            checked={mode === "identity"}
+            disabled={identities.length === 0}
+            onchange={() =>
+              identities[0] && setSigning(`identity:${identities[0].sha1}`)}
+          />
+          <span class="grow">
+            <span class="label">{t.signingOther}</span>
+            <span class="hint">
+              {identities.length === 0
+                ? t.signingNoIdentities
+                : t.signingOtherHint}
+            </span>
+            {#if identities.length > 0}
+              <select
+                class="select"
+                aria-label={t.signingOther}
+                value={identityValue}
+                onchange={(e) =>
+                  e.currentTarget.value && setSigning(e.currentTarget.value)}
+              >
+                <option value="" disabled>{t.signingPick}</option>
+                {#each identities as identity (identity.sha1)}
+                  <option value="identity:{identity.sha1}">
+                    {identity.name}
+                  </option>
+                {/each}
+              </select>
+            {/if}
+          </span>
+        </label>
 
-    {#if mode === "adhoc"}
-      <p class="alert alert-warn" role="alert">
-        <Icon name="alert" /><span>{t.signingAdhocWarning}</span>
-      </p>
-    {/if}
+        <label class="choice">
+          <input
+            type="radio"
+            name="{uid}-signing"
+            checked={mode === "adhoc"}
+            onchange={() => setSigning("adhoc")}
+          />
+          <span>
+            <span class="label">{t.signingAdhoc}</span>
+            <span class="hint">{t.signingAdhocHint}</span>
+          </span>
+        </label>
+      </div>
 
-    <!-- Status of the Doppel Local Signing certificate and the explicit "Set up signing" button. -->
-    <div id="signing-setup">
-      <SigningSetup />
-    </div>
-    {#if signingError}<p class="error-text" role="alert">{signingError}</p>{/if}
-  </section>
+      {#if mode === "adhoc"}
+        <p class="alert alert-warn" role="alert">
+          <Icon name="alert" /><span>{t.signingAdhocWarning}</span>
+        </p>
+      {/if}
+
+      <!-- Status of the Doppel Local Signing certificate and the explicit "Set up signing" button. -->
+      <div id="signing-setup">
+        <SigningSetup />
+      </div>
+      {#if signingError}<p class="error-text" role="alert">
+          {signingError}
+        </p>{/if}
+    </section>
+  {/if}
 
   <section class="panel section" aria-labelledby="{uid}-limits">
     <h2 id="{uid}-limits">{t.limits}</h2>
@@ -269,39 +275,43 @@
         {maxError ?? t.maxInstancesHint}
       </span>
     </div>
-    <Toggle
-      checked={store.settings?.default_update_check ?? true}
-      label={t.defaultUpdateCheck}
-      hint={t.defaultUpdateCheckHint}
-      onchange={setDefaultCheck}
-    />
+    {#if !store.shortcut}
+      <Toggle
+        checked={store.settings?.default_update_check ?? true}
+        label={t.defaultUpdateCheck}
+        hint={t.defaultUpdateCheckHint}
+        onchange={setDefaultCheck}
+      />
+    {/if}
     {#if defaultError}<p class="error-text" role="alert">{defaultError}</p>{/if}
   </section>
 
-  <section class="panel section" aria-labelledby="{uid}-maint">
-    <h2 id="{uid}-maint">{t.maintenance}</h2>
-    <div class="buttons">
-      <button
-        type="button"
-        class="btn"
-        disabled={store.outdated.length === 0 || !store.canBuild}
-        onclick={() => store.rebuildAll()}
-      >
-        <Icon name="refresh" size={14} />{t.updateAll}
-      </button>
-      <button
-        type="button"
-        class="btn"
-        disabled={!store.canBuild}
-        onclick={() => store.startImport()}
-      >
-        {t.import}
-      </button>
-    </div>
-    {#if store.outdated.length === 0}
-      <p class="hint">{t.updateAllNone}</p>
-    {/if}
-  </section>
+  {#if !store.shortcut}
+    <section class="panel section" aria-labelledby="{uid}-maint">
+      <h2 id="{uid}-maint">{t.maintenance}</h2>
+      <div class="buttons">
+        <button
+          type="button"
+          class="btn"
+          disabled={store.outdated.length === 0 || !store.canBuild}
+          onclick={() => store.rebuildAll()}
+        >
+          <Icon name="refresh" size={14} />{t.updateAll}
+        </button>
+        <button
+          type="button"
+          class="btn"
+          disabled={!store.canBuild}
+          onclick={() => store.startImport()}
+        >
+          {t.import}
+        </button>
+      </div>
+      {#if store.outdated.length === 0}
+        <p class="hint">{t.updateAllNone}</p>
+      {/if}
+    </section>
+  {/if}
 
   <section class="panel section" aria-labelledby="{uid}-cli">
     <h2 id="{uid}-cli">{strings.cli.title}</h2>

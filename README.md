@@ -8,7 +8,7 @@
 
 </div>
 
-Run several isolated copies of the **Claude Desktop** app side by side on macOS, one per account (for example
+Run several isolated instances of the **Claude Desktop** app side by side on macOS and Windows, one per account (for example
 *Work* and *Personal*), each with its own login, history, settings, name and icon.
 
 ![Doppel for Claude: the instances screen](docs/images/instances.png)
@@ -41,9 +41,11 @@ never modifies that original app.
 - Copies are made with APFS clones, so they take little extra disk space.
 - A guided sign-in that closes the other Claude apps first (see [Sign in](#sign-in-to-an-instance)).
 - `doppel doctor` checks signatures, the signing identity and a few known conflicts.
-- macOS first. Windows and Linux are on the [roadmap](#roadmap).
+- macOS and Windows 11 (see [Windows](#windows) for what differs). Linux is on the [roadmap](#roadmap).
 
 ## Requirements
+
+For macOS; those for Windows are in [Windows](#windows).
 
 - macOS 13 or later, on Apple Silicon or Intel.
 - The official Claude Desktop app installed (from [claude.ai/download](https://claude.ai/download)).
@@ -55,7 +57,7 @@ The prebuilt releases (the installer and the `.dmg`) are built for Apple Silicon
 
 ## Install
 
-Pick one of three ways.
+On Windows, see [Windows](#windows). On macOS, pick one of three ways.
 
 ### 1. One-line installer (recommended)
 
@@ -293,7 +295,50 @@ Exit codes: `0` success, `1` failure (including `doctor` finding failed checks, 
 `rebuild --all` with failures), `2` invalid command line, `3` the official Claude app is not installed (`create`,
 `rebuild`, `adopt`). `DOPPEL_HOME` moves the Doppel store folder.
 
+## Windows
+
+On Windows an instance is a **shortcut** that starts the installed Claude with a data folder of its own. Nothing is
+copied, signed or rebuilt, so every instance always runs the Claude version you have installed.
+
+You need **Windows 11** (x64 or ARM64) and Claude Desktop installed from
+[claude.ai/download](https://claude.ai/download) or the Microsoft Store. The older installation of Claude that is not a
+Windows package is detected but not supported. In a PowerShell window you opened yourself (not inside Claude):
+
+```powershell
+irm https://raw.githubusercontent.com/caianmeirelescm/claude-doppel/main/install.ps1 | iex
+```
+
+[install.ps1](install.ps1) downloads the installer of the latest stable release, checks its SHA-256 checksum and runs it
+for your user, without administrator rights. It refuses to run while Doppel is open. `DOPPEL_VERSION` and
+`DOPPEL_INSTALL_DIR` work as on macOS. **Read the script first.** You can also download the `-setup.exe` from the
+[Releases](https://github.com/caianmeirelescm/claude-doppel/releases) page. The installer is **not signed yet**, so
+SmartScreen may ask you to confirm (**More info > Run anyway**). To build from source, use
+`pnpm -C app sidecars` and `pnpm -C app tauri build --bundles nsis`.
+
+What differs from macOS:
+
+- **Where things are.** Shortcuts: Start menu, folder *Claude Instances*. Data:
+  `%LOCALAPPDATA%\Claude-Data\Doppel-<slug>`. Uninstalling Doppel leaves the instances and their data; delete the
+  instances first if you do not want them.
+- **Sign in.** Press **Sign in**, which opens the instance, and sign in with the **code sent by e-mail**. A sign-in that
+  ends in the browser (Google, for example) returns a `claude://` link, and Windows gives it to your main Claude: copy
+  that link instead of opening it, and use **Paste link** (or `doppel login <instance> --paste`, which reads it from the
+  input). Doppel changes no registered link handler.
+- **Taskbar.** Each instance has its own button. The small `doppel-launcher.exe` stays running with it for that.
+- **Terminal.** **Settings > Terminal command > Add to PATH** adds the install folder to your user `PATH`. Remove it
+  there before you uninstall, or the (harmless) entry stays.
+- There is no signing, update check, **Rebuild** (it is **Repair**, which makes the shortcut again) or import. Delete
+  uses the Recycle Bin.
+
+Known limitations on Windows: an update of Claude may close the open instances; Doppel does not reopen them.
+Commands that change something refuse to run in a terminal inside Claude, because Windows redirects its AppData.
+**Not verified:** Cowork in an instance (it may not run in several at the same time), Claude in Chrome with several
+instances, and physical x64 PCs (developed on ARM64; x64 is covered by the CI). What was checked is recorded in
+[docs/spikes/m7-windows.md](docs/spikes/m7-windows.md).
+
 ## How it works
+
+This section describes macOS; for Windows see [Windows](#windows) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 - **A copy per account.** An instance is a copy of the installed `Claude.app` with its own bundle identifier
   (`com.anthropic.claudefordesktop.doppel.<slug>`), display name and icon, placed in `/Applications` (or `~/Applications` if you cannot write to `/Applications`).
@@ -349,7 +394,7 @@ More detail, with diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The in
   folder per instance.
 - **The `claude://` sign-in** goes to one app at a time (see [Sign in](#sign-in-to-an-instance)).
 - **Instances are limited to 10.** The limit is adjustable from 1 to 10.
-- **macOS only for now,** and the real trust prompt of the local certificate (the step that asks for your password)
+- The real trust prompt of the local certificate (the step that asks for your password)
   has been exercised on temporary keychains but not yet on many machines. Please report what you see.
 
 ## Troubleshooting
@@ -370,12 +415,11 @@ More detail, with diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The in
 
 ## Roadmap
 
-- **Windows:** instances as shortcuts that start the installed Claude with another data folder. The design and the
-  known pitfalls are written down in [docs/PORTING.md](docs/PORTING.md).
 - **Linux:** support for the official [Claude Desktop for Linux (beta)](https://code.claude.com/docs/en/desktop-linux)
   (`.deb`, Ubuntu/Debian), with one `.desktop` launcher per instance. Needs a spike first; see
   [docs/PORTING.md](docs/PORTING.md#linux).
-- **Notarized releases:** signed with a Developer ID and notarized, so the first-launch warning goes away.
+- **Signed releases:** a Developer ID and notarization on macOS and a signed installer on Windows, so the first-launch
+  warnings go away.
 - Per-instance isolation of Claude Code and Cowork settings as a more visible option.
 
 ## Contributing

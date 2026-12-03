@@ -151,6 +151,12 @@ pub fn adopt(
     name: Option<&str>,
     progress: Progress<'_>,
 ) -> Result<AdoptOutcome> {
+    if !ctx.platform().strategy().signs_instances() {
+        return Err(doppel_core::Error::Unsupported(
+            "importing a hand-made copy of Claude on this system".to_owned(),
+        )
+        .into());
+    }
     let app = expand_path(app)?;
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let legacy = inspect_legacy(&app, home.as_deref())?;
@@ -224,7 +230,8 @@ pub fn adopt(
     }
 }
 
-#[cfg(test)]
+// Hand-made copies are macOS apps with a shell wrapper.
+#[cfg(all(test, unix))]
 mod tests {
     use super::super::testing::Env;
     use super::*;

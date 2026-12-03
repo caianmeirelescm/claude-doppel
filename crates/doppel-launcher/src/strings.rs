@@ -1,7 +1,7 @@
 //! Every user-facing string of the launcher, in one place so it can be localized later.
 //!
-//! The update-dialog strings are only used where a native dialog exists (macOS and Windows).
-#![cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+//! The update-dialog strings are only used on macOS.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 /// Title of the "Claude was updated" dialog.
 pub const UPDATE_TITLE: &str = "Claude was updated";
@@ -22,6 +22,11 @@ pub const NOT_REGISTERED: &str =
 /// Shown when the original Electron binary is missing from the bundle.
 pub const BINARY_MISSING: &str =
     "This Doppel instance is damaged. Open Doppel for Claude to repair it.";
+
+/// Shown when the launcher was started without the instance to open.
+#[cfg(windows)]
+pub const NO_INSTANCE: &str =
+    "Open a Claude instance from the Start menu, or from Doppel for Claude.";
 
 /// Body of the update dialog.
 #[must_use]

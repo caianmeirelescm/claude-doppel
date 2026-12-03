@@ -187,18 +187,22 @@ fn expand_home(value: &str, home: Option<&Path>) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     const HOME: &str = "/home/tester";
 
+    #[cfg(unix)]
     fn parse(script: &str) -> Option<PathBuf> {
         parse_wrapper_data_dir(script, Some(Path::new(HOME)))
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_wrapper_of_a_manual_copy_is_parsed() {
         let script = "#!/bin/bash\nexec \"$(dirname \"$0\")/Claude-bin\" --user-data-dir=\"/data/Claude-Legacy\" \"$@\"\n";
         assert_eq!(parse(script), Some(PathBuf::from("/data/Claude-Legacy")));
     }
 
+    #[cfg(unix)]
     #[test]
     fn paths_with_spaces_and_home_variables_are_expanded() {
         let script = "#!/bin/sh\nexec \"$(dirname \"$0\")/Claude-bin\" --user-data-dir=\"$HOME/Library/Application Support/Claude-Personal\" \"$@\"\n";
@@ -214,6 +218,7 @@ mod tests {
         assert_eq!(parse(tilde), Some(PathBuf::from("/home/tester/d")));
     }
 
+    #[cfg(unix)]
     #[test]
     fn other_quoting_styles_work() {
         assert_eq!(
@@ -238,6 +243,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn comments_and_unresolvable_values_are_skipped() {
         assert_eq!(parse("# --user-data-dir=/old\nexec x"), None);

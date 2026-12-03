@@ -30,16 +30,10 @@ fn lock_pid(target: &Path) -> Option<i32> {
     pid.parse::<i32>().ok().filter(|pid| *pid > 0)
 }
 
-#[cfg(unix)]
 fn process_alive(pid: i32) -> bool {
     // SAFETY: `kill` with signal 0 only checks that the process exists and may be signalled.
     let rc = unsafe { libc::kill(pid, 0) };
     rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
-
-#[cfg(not(unix))]
-fn process_alive(_pid: i32) -> bool {
-    true
 }
 
 #[cfg(test)]

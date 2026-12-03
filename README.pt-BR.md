@@ -8,7 +8,7 @@
 
 </div>
 
-Rode várias cópias isoladas do app **Claude Desktop** lado a lado no macOS, uma por conta (por exemplo
+Rode várias instâncias isoladas do app **Claude Desktop** lado a lado no macOS e no Windows, uma por conta (por exemplo
 *Trabalho* e *Pessoal*), cada uma com login, histórico, configurações, nome e ícone próprios.
 
 ![Doppel for Claude: a tela de instâncias](docs/images/instances.png)
@@ -44,9 +44,11 @@ nunca modifica esse app original.
 - As cópias são feitas com clones APFS, então ocupam pouco espaço extra em disco.
 - Um login guiado que fecha antes os outros apps Claude (veja [Entrar em uma instância](#entrar-em-uma-instância)).
 - `doppel doctor` verifica assinaturas, a identidade de assinatura e alguns conflitos conhecidos.
-- macOS primeiro. Windows e Linux estão no [roadmap](#roadmap).
+- macOS e Windows 11 (veja em [Windows](#windows) o que muda). O Linux está no [roadmap](#roadmap).
 
 ## Requisitos
+
+Para macOS; os do Windows estão em [Windows](#windows).
 
 - macOS 13 ou superior, em Apple Silicon ou Intel.
 - O app oficial Claude Desktop instalado (baixado em [claude.ai/download](https://claude.ai/download)).
@@ -59,7 +61,7 @@ As releases prontas (o instalador e o `.dmg`) são compiladas para Apple Silicon
 
 ## Instalação
 
-Escolha uma de três formas.
+No Windows, veja [Windows](#windows). No macOS, escolha uma de três formas.
 
 ### 1. Instalador de uma linha (recomendado)
 
@@ -307,7 +309,51 @@ Códigos de saída: `0` sucesso, `1` falha (incluindo `doctor` encontrar verific
 recusada e `rebuild --all` com falhas), `2` linha de comando inválida, `3` o app Claude oficial não está instalado
 (`create`, `rebuild`, `adopt`). `DOPPEL_HOME` muda a pasta do store do Doppel.
 
+## Windows
+
+No Windows, uma instância é um **atalho** que inicia o Claude instalado com uma pasta de dados própria. Nada é copiado,
+assinado ou reconstruído, então toda instância sempre roda a versão do Claude que você tem instalada.
+
+Você precisa do **Windows 11** (x64 ou ARM64) e do Claude Desktop instalado por
+[claude.ai/download](https://claude.ai/download) ou pela Microsoft Store. A instalação antiga do Claude, que não é um
+pacote do Windows, é detectada mas não é suportada. Em uma janela do PowerShell aberta por você (não dentro do Claude):
+
+```powershell
+irm https://raw.githubusercontent.com/caianmeirelescm/claude-doppel/main/install.ps1 | iex
+```
+
+O [install.ps1](install.ps1) baixa o instalador da última release estável, confere o checksum SHA-256 e o executa para o
+seu usuário, sem direitos de administrador. Ele se recusa a rodar enquanto o Doppel estiver aberto. `DOPPEL_VERSION` e
+`DOPPEL_INSTALL_DIR` funcionam como no macOS. **Leia o script antes.** Você também pode baixar o `-setup.exe` na página
+de [Releases](https://github.com/caianmeirelescm/claude-doppel/releases). O instalador **ainda não é assinado**, então o
+SmartScreen pode pedir confirmação (**Mais informações > Executar assim mesmo**). Para compilar do código-fonte, use
+`pnpm -C app sidecars` e `pnpm -C app tauri build --bundles nsis`.
+
+O que muda em relação ao macOS:
+
+- **Onde ficam as coisas.** Atalhos: menu Iniciar, pasta *Claude Instances*. Dados:
+  `%LOCALAPPDATA%\Claude-Data\Doppel-<slug>`. Desinstalar o Doppel deixa as instâncias e os dados delas; exclua as
+  instâncias antes, se não as quiser.
+- **Login.** Clique em **Sign in**, que abre a instância, e entre com o **código enviado por e-mail**. Um login que
+  termina no navegador (Google, por exemplo) devolve um link `claude://`, e o Windows o entrega ao seu Claude principal:
+  copie esse link em vez de abri-lo e use **Paste link** (ou `doppel login <instance> --paste`, que o lê da entrada). O
+  Doppel não muda nenhum handler de links registrado.
+- **Barra de tarefas.** Cada instância tem o próprio botão. O pequeno `doppel-launcher.exe` fica rodando com ela para
+  isso.
+- **Terminal.** **Settings > Terminal command > Add to PATH** adiciona a pasta de instalação ao `PATH` do seu usuário.
+  Remova-a ali antes de desinstalar, ou a entrada (inofensiva) fica.
+- Não há assinatura, verificação de atualização, **Rebuild** (vira **Repair**, que refaz o atalho) nem importação. A
+  exclusão usa a Lixeira.
+
+Limitações conhecidas no Windows: uma atualização do Claude pode fechar as instâncias abertas; o Doppel não
+as reabre. Comandos que mudam algo se recusam a rodar em um terminal dentro do Claude, porque o Windows redireciona o
+AppData dele. **Não verificado:** o Cowork em uma instância (pode não rodar em várias ao mesmo tempo), o Claude in Chrome
+com várias instâncias e PCs x64 físicos (desenvolvido em ARM64; o x64 é coberto pela CI). O que foi conferido está em
+[docs/spikes/m7-windows.md](docs/spikes/m7-windows.md).
+
 ## Como funciona
+
+Esta seção descreve o macOS; para o Windows veja [Windows](#windows) e [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 - **Uma cópia por conta.** Uma instância é uma cópia do `Claude.app` instalado com bundle identifier
   (`com.anthropic.claudefordesktop.doppel.<slug>`), nome de exibição e ícone próprios, colocada em `/Applications` (ou em `~/Applications`, se você não puder escrever em `/Applications`).
@@ -367,7 +413,7 @@ estão em [docs/DESIGN.md](docs/DESIGN.md).
   pasta separada por instância.
 - **O login via `claude://`** vai para um app de cada vez (veja [Entrar em uma instância](#entrar-em-uma-instância)).
 - **As instâncias são limitadas a 10.** O limite é ajustável de 1 a 10.
-- **Só macOS por enquanto,** e o aviso real de confiança do certificado local (a etapa que pede a sua senha) foi
+- O aviso real de confiança do certificado local (a etapa que pede a sua senha) foi
   exercitado em keychains temporárias, mas ainda não em muitas máquinas. Por favor, conte o que você vir.
 
 ## Solução de problemas
@@ -388,13 +434,11 @@ estão em [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Roadmap
 
-- **Windows:** instâncias como atalhos que iniciam o Claude instalado com outra pasta de dados. O design e as
-  armadilhas conhecidas estão escritos em [docs/PORTING.md](docs/PORTING.md).
 - **Linux:** suporte ao [Claude Desktop for Linux (beta)](https://code.claude.com/docs/en/desktop-linux) oficial
   (`.deb`, Ubuntu/Debian), com um launcher `.desktop` por instância. Precisa de um spike antes; veja
   [docs/PORTING.md](docs/PORTING.md#linux).
-- **Releases notarizadas:** assinadas com um Developer ID e notarizadas, para que o aviso da primeira abertura
-  desapareça.
+- **Releases assinadas:** Developer ID e notarização no macOS e um instalador assinado no Windows, para que os avisos da
+  primeira abertura desapareçam.
 - Isolamento por instância das configurações do Claude Code e do Cowork como uma opção mais visível.
 
 ## Contribuir

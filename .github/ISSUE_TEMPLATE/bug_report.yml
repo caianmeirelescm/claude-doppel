@@ -33,7 +33,7 @@ body:
         - The doppel command line
         - An instance (after it was created)
         - Building from source
-        - Release / dmg
+        - Release / installer
         - Documentation
     validations:
       required: true
@@ -49,21 +49,21 @@ body:
     id: claude_version
     attributes:
       label: Claude Desktop version
-      description: In Claude, Claude > About Claude.
+      description: In Claude, Claude > About Claude (macOS) or Help > About (Windows).
     validations:
       required: false
   - type: input
-    id: macos
+    id: os
     attributes:
-      label: macOS version and chip
-      placeholder: "macOS 15.1, Apple Silicon"
+      label: Operating system and chip
+      placeholder: "macOS 15.1, Apple Silicon, or Windows 11 24H2, ARM64"
     validations:
       required: true
   - type: dropdown
     id: signing
     attributes:
       label: Signing identity
-      description: From `doppel signing status`.
+      description: macOS only, from `doppel signing status`.
       options:
         - Doppel Local Signing
         - Another certificate

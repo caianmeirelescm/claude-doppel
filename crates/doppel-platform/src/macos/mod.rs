@@ -27,7 +27,6 @@ pub mod discover;
 pub mod guard;
 pub mod icon;
 pub mod local_cert;
-mod lock;
 pub mod process;
 pub mod register;
 pub mod sign;
@@ -37,6 +36,7 @@ pub mod verify;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::lock;
 use doppel_core::{
     BaseApp, BuildOptions, BuildOutcome, Error, Instance, InstanceLock, InstanceStrategy,
     LocalSigningOutcome, LocalSigningSetup, LocalSigningStatus, Platform, ProgressFn, QuitMode,

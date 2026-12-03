@@ -1065,6 +1065,8 @@ dependencies = [
  "tauri-plugin-opener",
  "tempfile",
  "window-vibrancy",
+ "windows 0.62.2",
+ "winreg",
 ]
 
 [[package]]
@@ -1119,10 +1121,14 @@ name = "doppel-launcher"
 version = "0.1.0"
 dependencies = [
  "doppel-core",
+ "doppel-platform",
  "libc",
  "plist",
  "rfd 0.17.2",
+ "tauri-winres",
  "tempfile",
+ "uuid",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -1141,6 +1147,8 @@ dependencies = [
  "tempfile",
  "time",
  "trash",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
 ]
 
 [[package]]

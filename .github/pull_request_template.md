@@ -4,7 +4,7 @@
 
 ## How I tested it
 
-<!-- Commands you ran, and the macOS version. Mention if you could not run something (for example the integration tests). -->
+<!-- Commands you ran, and the system they ran on. Mention if you could not run something (for example the integration tests). -->
 
 ## Checklist
 

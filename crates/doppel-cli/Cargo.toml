@@ -31,7 +31,7 @@ uuid = "1.26.1"
 libc = "0.2"
 
 # The macOS backend; other systems compile without it (see src/backend.rs).
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
 doppel-platform.workspace = true
 
 [dev-dependencies]

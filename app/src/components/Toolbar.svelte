@@ -29,6 +29,9 @@
             : undefined,
   );
 
+  /** With shortcuts there is nothing to import, so the menu is only there to restore. */
+  const hasMenu = $derived(!store.shortcut || store.kept.length > 0);
+
   function closeOnOutside(event: MouseEvent) {
     if (menuOpen && !menuRoot.contains(event.target as Node)) menuOpen = false;
   }
@@ -75,6 +78,7 @@
     {/if}
     <div
       class="split"
+      class:single={!hasMenu}
       bind:this={menuRoot}
       onkeydown={onMenuKey}
       role="presentation"
@@ -89,31 +93,35 @@
       >
         <Icon name="plus" size={14} />{t.newInstance}
       </button>
-      <button
-        type="button"
-        class="tool tool-prominent more"
-        aria-label={t.newMenu}
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        title={store.needsSigning ? t.signingTooltip : undefined}
-        disabled={!store.canBuild}
-        onclick={() => (menuOpen = !menuOpen)}
-      >
-        <Icon name="chevron-down" size={14} />
-      </button>
+      {#if hasMenu}
+        <button
+          type="button"
+          class="tool tool-prominent more"
+          aria-label={t.newMenu}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          title={store.needsSigning ? t.signingTooltip : undefined}
+          disabled={!store.canBuild}
+          onclick={() => (menuOpen = !menuOpen)}
+        >
+          <Icon name="chevron-down" size={14} />
+        </button>
+      {/if}
       {#if menuOpen}
         <div class="menu popover" role="menu">
-          <button
-            type="button"
-            role="menuitem"
-            class="menu-item"
-            onclick={() => {
-              menuOpen = false;
-              void store.startImport();
-            }}
-          >
-            {t.importCopy}
-          </button>
+          {#if !store.shortcut}
+            <button
+              type="button"
+              role="menuitem"
+              class="menu-item"
+              onclick={() => {
+                menuOpen = false;
+                void store.startImport();
+              }}
+            >
+              {t.importCopy}
+            </button>
+          {/if}
           {#if store.kept.length > 0}
             <button
               type="button"
@@ -135,6 +143,10 @@
 </header>
 
 <style>
+  .split.single .main {
+    border-radius: var(--radius-pill);
+    padding-right: 13px;
+  }
   .menu {
     position: absolute;
     right: 0;
