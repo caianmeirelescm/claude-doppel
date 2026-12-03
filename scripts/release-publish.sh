@@ -36,6 +36,22 @@ TITLE="Doppel for Claude ${TAG}"
 shopt -s nullglob
 FILES=("${FILES_DIR}"/*)
 [ "${#FILES[@]}" -gt 0 ] || { echo "No files in ${FILES_DIR}." >&2; exit 1; }
+# Every system's files must be there: a release that is published is never touched again.
+EXPECTED=(
+  "Doppel-for-Claude_${TAG#v}_aarch64.app.zip"
+  "Doppel-for-Claude_${TAG#v}_aarch64.dmg"
+  "Doppel-for-Claude_${TAG#v}_x64-setup.exe"
+  "Doppel-for-Claude_${TAG#v}_arm64-setup.exe"
+)
+for name in "${EXPECTED[@]}" SHA256SUMS.txt; do
+  [ -s "${FILES_DIR}/${name}" ] || { echo "Missing ${name} in ${FILES_DIR}." >&2; exit 1; }
+done
+for name in "${EXPECTED[@]}"; do
+  [ "$(grep -Ec "^[0-9a-f]{64} [ *]${name//+/\\+}\$" "${FILES_DIR}/SHA256SUMS.txt")" = "1" ] || {
+    echo "SHA256SUMS.txt must list ${name} exactly once." >&2
+    exit 1
+  }
+done
 [ -f "$NOTES_FILE" ] || { echo "Missing ${NOTES_FILE}." >&2; exit 1; }
 
 STATE=""

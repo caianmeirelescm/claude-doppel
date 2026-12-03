@@ -24,16 +24,10 @@ if (args[0] === "build") {
   if (!own) args.splice(1, 0, "--config", bundleConfig);
 }
 
-const windows = process.platform === "win32";
-const bin = path.join(
-  appDir,
-  "node_modules",
-  ".bin",
-  windows ? "tauri.cmd" : "tauri",
-);
-const result = spawnSync(bin, args, {
+// The script itself, not the shim in `.bin`: a `.cmd` needs a shell, which breaks paths with spaces.
+const cli = path.join(appDir, "node_modules", "@tauri-apps", "cli", "tauri.js");
+const result = spawnSync(process.execPath, [cli, ...args], {
   cwd: appDir,
   stdio: "inherit",
-  shell: windows,
 });
 process.exit(result.status ?? 1);

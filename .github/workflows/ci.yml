@@ -101,3 +101,9 @@ jobs:
       - name: install.sh tests
         if: runner.os == 'macOS'
         run: bash scripts/test-install.sh
+
+      # The same for install.ps1, with a fake installer. Windows PowerShell, the one every Windows has.
+      - name: install.ps1 tests
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-install.ps1

@@ -11,5 +11,12 @@
         "minHeight": 520
       }
     ]
+  },
+  "bundle": {
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
   }
 }

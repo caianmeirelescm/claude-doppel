@@ -191,10 +191,16 @@ log_before() {
 logged() { grep -qE -- "$1" "$STATE_DIR/log"; }
 not_logged() { ! logged "$1"; }
 
-FILES="$WORK/files"
-mkdir -p "$FILES"
-printf 'zip' >"$FILES/Doppel-for-Claude_9.9.9_aarch64.app.zip"
-printf 'sums' >"$FILES/SHA256SUMS.txt"
+# files_for <tag>: prints a folder with every file a release of that tag needs.
+files_for() {
+  local dir="$WORK/files/${1#v}" name
+  mkdir -p "$dir"
+  for name in aarch64.app.zip aarch64.dmg x64-setup.exe arm64-setup.exe; do
+    printf '%s' "$name" >"$dir/Doppel-for-Claude_${1#v}_${name}"
+  done
+  (cd "$dir" && for name in Doppel-for-Claude_*; do printf '%064d  %s\n' 0 "$name"; done >SHA256SUMS.txt)
+  printf '%s\n' "$dir"
+}
 printf 'notes' >"$WORK/notes.md"
 
 # publish <tag> [env...]: runs release-publish.sh with the stub and the fake files.
@@ -202,7 +208,7 @@ publish() {
   tag="$1"
   shift
   env PATH="$BIN:$PATH" GH_REPO=example/repo GH_TOKEN=unused TAG="$tag" SHA=0123456789abcdef0123456789abcdef01234567 \
-    FILES_DIR="$FILES" NOTES_FILE="$WORK/notes.md" "$@" bash "$HERE/scripts/release-publish.sh"
+    FILES_DIR="$(files_for "$tag")" NOTES_FILE="$WORK/notes.md" "$@" bash "$HERE/scripts/release-publish.sh"
 }
 
 echo "release-publish.sh"
@@ -223,7 +229,7 @@ new_state "" "" ""
 check "new stable release: succeeds" publish v0.1.0
 check "new stable release: draft created for the commit" logged '^release create v0.1.0 --draft --target 0123456789abcdef'
 check "new stable release: not a prerelease" logged '^release create .* --prerelease=false'
-check "new stable release: files uploaded" logged '^release upload v0.1.0 .*Doppel-for-Claude_9.9.9_aarch64.app.zip'
+check "new stable release: files uploaded" logged '^release upload v0.1.0 .*Doppel-for-Claude_0.1.0_aarch64.app.zip'
 check "new stable release: published as latest" logged '^release edit v0.1.0 --draft=false --prerelease=false --latest$'
 check "new stable release: ends published" grep -Fxq v0.1.0 "$STATE_DIR/published"
 check "new stable release: no generated notes when the changelog has a section" not_logged '--generate-notes'
@@ -354,7 +360,7 @@ check "bad SHA: nothing was changed" test "$(mutations)" = "0"
 cat >"$WORK/race.sh" <<RACE
 #!/usr/bin/env bash
 env PATH="$BIN:\$PATH" GH_REPO=example/repo GH_TOKEN=unused TAG=v1.2.0 SHA=0123456789abcdef0123456789abcdef01234567 \\
-  FILES_DIR="$FILES" NOTES_FILE="$WORK/notes.md" bash "$HERE/scripts/release-publish.sh"
+  FILES_DIR="$(files_for v1.2.0)" NOTES_FILE="$WORK/notes.md" bash "$HERE/scripts/release-publish.sh"
 RACE
 for nth in 1 2; do
   # nth=1: v1.2.0 runs before v1.1.0's publishing edit; nth=2: before the edit that puts "latest" right.
@@ -400,6 +406,25 @@ echo "v1.0.0" >"$STATE_DIR/latest"
 check "build metadata: succeeds through the whole publish path" publish "v1.1.0+build.7"
 check "build metadata: published" grep -Fxq "v1.1.0+build.7" "$STATE_DIR/published"
 check "build metadata: latest" latest_is "v1.1.0+build.7"
+
+# 14. A release without the files of every system, or with checksums that do not cover them, changes nothing.
+for gone in aarch64.app.zip aarch64.dmg x64-setup.exe arm64-setup.exe SHA256SUMS.txt; do
+  new_state "" "" ""
+  cp -R "$(files_for v0.1.0)" "$WORK/partial"
+  rm "$WORK/partial/"*"$gone"
+  if publish v0.1.0 FILES_DIR="$WORK/partial" >/dev/null 2>&1; then bad "without $gone: must fail"; else ok "without $gone: fails"; fi
+  check "without $gone: nothing was changed" test "$(mutations)" = "0"
+  rm -r "$WORK/partial"
+done
+for edit in '/x64-setup/d' '/x64-setup/p' 's/^0*//'; do
+  new_state "" "" ""
+  cp -R "$(files_for v0.1.0)" "$WORK/partial"
+  sed "$edit" "$WORK/partial/SHA256SUMS.txt" >"$WORK/sums"
+  mv "$WORK/sums" "$WORK/partial/SHA256SUMS.txt"
+  if publish v0.1.0 FILES_DIR="$WORK/partial" >/dev/null 2>&1; then bad "checksums ($edit): must fail"; else ok "checksums ($edit): fails"; fi
+  check "checksums ($edit): nothing was changed" test "$(mutations)" = "0"
+  rm -r "$WORK/partial"
+done
 
 echo
 echo "release-plan.sh"

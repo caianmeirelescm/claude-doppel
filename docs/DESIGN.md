@@ -115,10 +115,10 @@ Components never hard-code a colour, radius, shadow or blur. They use semantic t
 `--radius`, ...) and semantic classes (`.sidebar`, `.tool`, `.tool-prominent`, `.sheet`, `.popover`, `.panel`,
 `.card-surface`, `.btn`), and `app/src/app.css` only holds structure: layout, sizes, states.
 
-- `app/src/styles/theme-macos.css` (today): Liquid Glass, as above.
-- `app/src/styles/theme-windows.css` (later): Fluent / WinUI 3 (Mica backdrop, acrylic only for transient
-  surfaces, 4 px / 8 px radii, its own accent handling). It defines the same tokens and classes, so it replaces
-  the macOS file in `main.ts` without touching a component.
+- `app/src/styles/theme-macos.css`: Liquid Glass, as above.
+- `app/src/styles/theme-windows.css`: Fluent / WinUI 3 (4 px / 8 px radii, Segoe UI Variable, native title bar, the
+  colours of WinUI). It defines the same tokens and classes. `main.ts` loads the file of the platform and sets
+  `data-platform`; in a browser, `?platform=windows` picks it.
 
 On the Rust side, `app/src-tauri/src/window.rs` applies the macOS material and answers the `window_vibrancy`
 command; on other targets it compiles to "not available" and the page stays opaque. The frontend adds the

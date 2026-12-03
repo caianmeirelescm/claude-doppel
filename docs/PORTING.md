@@ -1,9 +1,7 @@
-# Porting Doppel for Claude to Windows and Linux
+# Porting Doppel for Claude
 
-Only macOS is implemented. The Windows and Linux backends are stubs (`crates/doppel-platform/src/windows` and
-`.../linux`). This page records what is known, so a port does not have to rediscover it. Nothing here has been
-implemented or tested by this project yet; the Windows facts come from the reference project below and the Linux
-part is a plan.
+macOS and Windows are implemented; the Linux backend is a stub (`crates/doppel-platform/src/linux`). This page records
+what a backend must do and what is known, so a port does not have to rediscover it. The Linux part is a plan.
 
 ## What the shared code expects
 
@@ -28,38 +26,9 @@ matter for `BundleCopy`.
 
 ## Windows
 
-> **Being revised by the M7 spike:** Claude 18.19841 no longer matches several facts below (the `%APPDATA%` rule, one
-> Cowork VM per machine, the `AppUserModelID` of the shortcut, `claude://`). See
-> [the Windows spike](spikes/m7-windows.md), which takes precedence.
-
-Strategy: `Shortcut`. A shortcut (`.lnk`) starts the **installed** Claude with another data folder, so there is no
-copy to keep up to date. The approach was proven by
-[vodongha/claude-desktop-clone](https://github.com/vodongha/claude-desktop-clone) (MIT, PowerShell only, no GUI).
-What it found, and what it means for a Doppel backend:
-
-- **MSIX path resolution.** Claude is installed as an MSIX package under `C:\Program Files\WindowsApps\Claude_<version>...\app\Claude.exe`.
-  The path changes with every version, so a shortcut to a fixed path breaks on update. The launcher must resolve
-  the executable at launch time (`Get-AppxPackage`, or the `PackageManager` WinRT API from Rust). That also makes
-  updates automatic: instances always start the current version.
-- **Data folder under `%APPDATA%`.** The data folder **must** be `%APPDATA%\<name>`. The service that runs the
-  Cowork VM looks for `vm_bundles` there and ignores `--user-data-dir`. Do not put it anywhere else, and do not
-  reuse the macOS `Claude-<slug>` naming blindly.
-- **One Cowork VM per machine.** Only one Cowork VM runs at a time on the computer, even with several chat windows
-  open. The UI should say so.
-- **Stable icon path.** The `.ico` that ships inside `WindowsApps` disappears when the app updates. Copy the icon
-  to a stable folder (for example under the Doppel data folder) and point the shortcut at that copy. Generate the
-  `.ico` with the `ico` crate (the macOS backend already renders the image in `doppel-icons`).
-- **`.lnk` and `AppUserModelID`.** Create the shortcut with its own icon and give each instance a distinct
-  `AppUserModelID`, so the taskbar groups windows per instance and does not merge them with the official app.
-- **Launcher.** A small `doppel-launcher` compiled for Windows can replace the `.vbs` trick used by the PowerShell
-  project: the shortcut runs the launcher, which resolves the MSIX path and starts `Claude.exe` with
-  `--user-data-dir`.
-- No copying and no signing, so `signing_identities()` is empty and there is no rebuild. The toggle for update checks
-  is hidden.
-
-Open questions for a spike: whether `--user-data-dir` alone is enough for everything except the Cowork VM, how the
-`claude://` callback is routed with several instances (same problem as on macOS), and where Claude in Chrome
-registers its native messaging host on Windows.
+Implemented, with the `Shortcut` strategy: see [ARCHITECTURE.md](ARCHITECTURE.md#windows). What was measured and
+decided, and what is still unverified, is in [the Windows spike](spikes/m7-windows.md). The idea was first proven by
+[vodongha/claude-desktop-clone](https://github.com/vodongha/claude-desktop-clone) (MIT, PowerShell).
 
 ## Linux
 
@@ -83,7 +52,7 @@ What the page does **not** say, and the spike must confirm on a real install:
 
 - that the app is Electron and honours `--user-data-dir` (the root-sandbox error it lists suggests Chromium);
 - where the user data lives (probably `~/.config/Claude`) and whether the Cowork VM image follows `--user-data-dir`
-  (it does on macOS, it does not on Windows);
+  (it does on macOS);
 - the installed executable path, the `.desktop` file name and the window class (`WM_CLASS`), so each instance can get
   its own `StartupWMClass`;
 - whether several instances share the keyring entry the way they share "Claude Safe Storage" on macOS;
@@ -103,17 +72,10 @@ Planned design:
 - No signing, no rebuild on update (apt updates the shared binary).
 - Community builds for other distributions can stay a best-effort fallback through `base_app_path`.
 
-## Tests on Windows today
-
-The Windows CI job compiles the whole workspace (clippy) but runs only the OS-neutral test suites (`doppel-core`,
-`doppel-icons`, `doppel-platform`, `doppel-app`). The `doppel-cli` and `doppel-launcher` tests exercise the macOS
-backend with Unix paths and app bundles. When the Windows backend lands, make those suites platform-aware (temp-dir
-paths, `cfg`-gated macOS cases) and run `cargo test --workspace` on Windows too.
-
 ## How to add a backend
 
 1. Implement `Platform` in `crates/doppel-platform/src/<os>/` and return it from `crates/doppel-cli/src/backend.rs`,
-   which today has a `cfg(target_os = "macos")` branch and a fallback for everything else.
+   which has a branch for macOS, one for Windows and a fallback.
 2. Keep everything operating-system specific in that module. Add `cfg` gates, not runtime checks.
 3. Make the app report `supported: true` for the platform (`app/src-tauri/src/service.rs` and `state.rs`) and hide
    the settings that do not apply, using `InstanceStrategy`.
