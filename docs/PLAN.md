@@ -147,7 +147,7 @@ Binário Rust pequeno (sem runtime pesado, abre em menos de 50 ms):
 5. **M4 – Editor de ícone:** presets, upload, badge, preview.
 6. **M5 – Assinatura:** seleção de identidade, assistente de certificado autoassinado, doctor.
 7. **M6 – Empacotamento e release:** `Doppel for Claude.app`/.dmg assinado, instalação do comando CLI, workflow de release no GitHub Actions (tag `v*` gera o `.dmg` e anexa a uma GitHub Release), README finalizado com screenshots/GIF, atualizar `~/.claude/CLAUDE.md` para apontar para o Doppel.
-8. **M7/M8 – Windows e Linux:** spikes e depois backends `Shortcut`.
+8. **M7/M8 – Windows e Linux:** spikes e depois backends `Shortcut`. O spike do Windows está em `docs/spikes/m7-windows.md`.
 
 ## Repositório e documentação
 **Nome e marca:** "Claude" é marca da Anthropic. Usamos "claude-doppel" no repositório (uso descritivo, padrão comum da comunidade) e "Doppel for Claude" no app, nunca "Claude Doppel", que soaria como produto oficial. O aviso "não oficial, sem vínculo com a Anthropic" fica no README e na tela Sobre. Se a Anthropic pedir, renomeamos (o GitHub redireciona o endereço antigo).

@@ -28,6 +28,10 @@ matter for `BundleCopy`.
 
 ## Windows
 
+> **Being revised by the M7 spike:** Claude 18.19841 no longer matches several facts below (the `%APPDATA%` rule, one
+> Cowork VM per machine, the `AppUserModelID` of the shortcut, `claude://`). See
+> [the Windows spike](spikes/m7-windows.md), which takes precedence.
+
 Strategy: `Shortcut`. A shortcut (`.lnk`) starts the **installed** Claude with another data folder, so there is no
 copy to keep up to date. The approach was proven by
 [vodongha/claude-desktop-clone](https://github.com/vodongha/claude-desktop-clone) (MIT, PowerShell only, no GUI).
