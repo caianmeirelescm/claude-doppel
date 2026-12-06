@@ -158,6 +158,10 @@ export const openInstance = (key: string) =>
 export const quitInstance = (key: string) =>
   call<void>("quit_instance", { key });
 
+/** Hands a pasted `claude://` sign-in link to an instance (login mode `paste_link`). Never log or keep the link. */
+export const loginPaste = (key: string, link: string) =>
+  call<void>("login_paste", { key, link });
+
 /** Which running apps would be quit to sign in to `key`. Show it and ask before `loginExecute`. */
 export const loginPlan = (key: string) =>
   call<LoginPlan>("login_plan", { key });

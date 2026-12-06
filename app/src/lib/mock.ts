@@ -41,6 +41,8 @@ import type {
   SigningIdentity,
   SigningStatus,
 } from "./types";
+import { onWindows } from "./platform";
+import { nameError } from "./validate";
 
 export type Scenario =
   | "default"
@@ -247,6 +249,7 @@ class MockBackend {
   private listeners = new Map<string, Set<Listener>>();
   private claude: { path: string; version: string } | null = null;
   private baseError: string | null = null;
+  private windows = onWindows;
   private instances: InstanceView[] = [];
   private kept: KeptProfile[] = [];
   private settings: SettingsView = {
@@ -280,8 +283,9 @@ class MockBackend {
     this.reset(scenario);
   }
 
-  /** Puts the backend back to the start of a scenario. */
-  reset(scenario: Scenario = "default"): void {
+  /** Puts the backend back to the start of a scenario, on macOS or Windows. */
+  reset(scenario: Scenario = "default", windows = onWindows): void {
+    this.windows = windows;
     clearTimeout(this.installTimer);
     this.calls.length = 0;
     this.control.hold = null;
@@ -298,7 +302,7 @@ class MockBackend {
     this.claude =
       scenario === "claude-missing"
         ? null
-        : { path: "/Applications/Claude.app", version: INSTALLED_VERSION };
+        : { path: this.claudePath(), version: INSTALLED_VERSION };
     this.settings = {
       base_app_path: null,
       signing: "doppel-local",
@@ -342,9 +346,9 @@ class MockBackend {
         name,
         slug,
         bundle_id: `com.anthropic.claudefordesktop.doppel.${slug}`,
-        app_path: `~/Applications/${name}.app`,
-        data_dir: `~/Library/Application Support/Doppel/${slug}`,
-        built_from_version: INSTALLED_VERSION,
+        app_path: this.appPath(name),
+        data_dir: this.dataDir(slug),
+        built_from_version: this.builtFrom(INSTALLED_VERSION),
         base_version: this.claude?.version ?? null,
         skipped_version: null,
         status: "up_to_date",
@@ -370,9 +374,13 @@ class MockBackend {
         "Personal",
         { type: "preset", bg: "#FAF9F5", star: "#D97757" },
         {
-          built_from_version: OLD_VERSION,
-          status: "outdated",
-          skipped_version: "1.4.0",
+          ...(this.windows
+            ? { status: "missing_app" as const }
+            : {
+                built_from_version: OLD_VERSION,
+                status: "outdated" as const,
+                skipped_version: "1.4.0",
+              }),
         },
       ),
       make(
@@ -385,6 +393,27 @@ class MockBackend {
         },
       ),
     ];
+  }
+
+  private appPath(name: string): string {
+    return this.windows
+      ? `Start menu\\Claude Instances\\${name}.lnk`
+      : `~/Applications/${name}.app`;
+  }
+
+  private dataDir(slug: string): string {
+    return this.windows
+      ? `%LOCALAPPDATA%\\Claude-Data\\Doppel-${slug}`
+      : `~/Library/Application Support/Doppel/${slug}`;
+  }
+
+  /** A shortcut is never built from a version. */
+  private builtFrom(version: string | null): string | null {
+    return this.windows ? null : version;
+  }
+
+  private claudePath(): string {
+    return this.windows ? "Claude for Windows" : "/Applications/Claude.app";
   }
 
   // ---- events -----------------------------------------------------------------------------------
@@ -404,7 +433,7 @@ class MockBackend {
 
   /** Simulates Claude Desktop being installed: updates the state and emits `base-app-changed`. */
   installClaude(version = INSTALLED_VERSION): void {
-    this.claude = { path: "/Applications/Claude.app", version };
+    this.claude = { path: this.claudePath(), version };
     this.baseError = null;
     this.emit("base-app-changed", this.status());
   }
@@ -484,6 +513,16 @@ class MockBackend {
           args.key as string,
           args.confirmed as string[] | null,
         );
+      case "login_paste":
+        // The link signs an account in: not even the command log of the mock keeps it.
+        this.calls[this.calls.length - 1].args = { key: args.key };
+        if (!/^claude:\S+$/i.test(String(args.link).trim()))
+          throw err(
+            "failed",
+            "this is not a sign-in link: it must start with claude://",
+          );
+        this.find(args.key as string).running = true;
+        return undefined;
       case "doctor":
         return this.doctor();
       case "get_settings":
@@ -533,8 +572,12 @@ class MockBackend {
       unavailable_reason: c.cliAvailable
         ? null
         : "This copy of Doppel for Claude does not include the command line tool (it is a development build).",
-      link_path: "~/.local/bin/doppel",
-      bin_dir: "~/.local/bin",
+      link_path: this.windows
+        ? "%LOCALAPPDATA%\\Doppel for Claude"
+        : "~/.local/bin/doppel",
+      bin_dir: this.windows
+        ? "%LOCALAPPDATA%\\Doppel for Claude"
+        : "~/.local/bin",
       target: c.cliAvailable
         ? "/Applications/Doppel for Claude.app/Contents/MacOS/doppel"
         : null,
@@ -620,8 +663,9 @@ class MockBackend {
     const max = this.settings.max_instances;
     return {
       app_version: "0.1.0",
-      platform: "macos",
+      platform: this.windows ? "windows" : "macos",
       supported: true,
+      strategy: this.windows ? "shortcut" : "bundle_copy",
       base: this.claude ? { ...this.claude } : null,
       base_error: this.baseError,
       instance_count: count,
@@ -701,7 +745,7 @@ class MockBackend {
 
   private check(req: { name?: string }, ignore?: string): void {
     if (req.name === undefined) return;
-    const problem = nameProblem(req.name);
+    const problem = nameProblem(req.name) ?? nameError(req.name, this.windows);
     if (problem) throw err("invalid", problem);
     const taken = this.instances.some(
       (i) =>
@@ -731,9 +775,9 @@ class MockBackend {
         name,
         slug,
         bundle_id: `com.anthropic.claudefordesktop.doppel.${slug}`,
-        app_path: `~/Applications/${name}.app`,
-        data_dir: `~/Library/Application Support/Doppel/${slug}`,
-        built_from_version: this.claude?.version ?? null,
+        app_path: this.appPath(name),
+        data_dir: this.dataDir(slug),
+        built_from_version: this.builtFrom(this.claude?.version ?? null),
         base_version: this.claude?.version ?? null,
         skipped_version: null,
         status: "up_to_date",
@@ -814,7 +858,7 @@ class MockBackend {
         bundle_id: `com.anthropic.claudefordesktop.${slug}`,
         app_path: path,
         data_dir: `~/Library/Application Support/Claude-${slug}`,
-        built_from_version: this.claude?.version ?? null,
+        built_from_version: this.builtFrom(this.claude?.version ?? null),
         base_version: this.claude?.version ?? null,
         skipped_version: null,
         status: "up_to_date",
@@ -835,7 +879,7 @@ class MockBackend {
     if (current.running)
       throw err("running", `${current.name} is running. Close it first.`);
     return this.build(key, "rebuild", () => {
-      current.built_from_version = this.claude?.version ?? null;
+      current.built_from_version = this.builtFrom(this.claude?.version ?? null);
       current.status = "up_to_date";
       current.status_detail = null;
       current.running = launch;
@@ -946,9 +990,9 @@ class MockBackend {
         name: (name ?? profile.name).trim(),
         slug: profile.slug,
         bundle_id: profile.bundle_id,
-        app_path: `~/Applications/${(name ?? profile.name).trim()}.app`,
+        app_path: this.appPath((name ?? profile.name).trim()),
         data_dir: profile.data_dir,
-        built_from_version: this.claude?.version ?? null,
+        built_from_version: this.builtFrom(this.claude?.version ?? null),
         base_version: this.claude?.version ?? null,
         skipped_version: null,
         status: "up_to_date",
@@ -976,7 +1020,8 @@ class MockBackend {
       ["Work", "Claude (official app)"].filter((l) => l !== target.name);
     return {
       target: { id: target.id, slug: target.slug, name: target.name },
-      to_quit: labels.map((label) => ({
+      mode: this.windows ? "paste_link" : "quit_others",
+      to_quit: (this.windows ? [] : labels).map((label) => ({
         label,
         official: label.includes("official"),
       })),

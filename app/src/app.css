@@ -1,7 +1,7 @@
 /*
  * Structure and behaviour shared by every component: reset, typography, layout, sizes, states.
- * Colours, radii, shadows and materials come from the theme file (styles/theme-macos.css today, a Windows
- * theme later), through the semantic tokens and the classes it defines.
+ * Colours, radii, shadows and materials come from the theme file (styles/theme-macos.css or
+ * styles/theme-windows.css), through the semantic tokens and the classes it defines.
  */
 
 *,
@@ -286,8 +286,8 @@ textarea {
 }
 
 /* In a browser there is no real title bar: draw the three window controls so screenshots read as a window. */
-:root.in-browser .sidebar::before,
-:root.in-browser .screen::before {
+:root.in-browser:not([data-platform="windows"]) .sidebar::before,
+:root.in-browser:not([data-platform="windows"]) .screen::before {
   content: "";
   position: absolute;
   top: 20px;

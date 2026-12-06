@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use doppel_core::{BaseApp, DataLayout, Instance, Platform, QuitMode, Settings, Store};
+use doppel_core::{BaseApp, DataLayout, Instance, LoginLink, Platform, QuitMode, Settings, Store};
 
 use crate::backend;
 use crate::error::{CliError, Result};
@@ -42,9 +42,13 @@ pub fn choose_apps_dir(system: &Path, user: Option<&Path>) -> PathBuf {
 }
 
 /// The default folder for new instance apps on this machine: `/Applications` if writable, else `~/Applications`
-/// (same rule as `install.sh`). Anything the user configured (`--apps-dir`, `DOPPEL_APPS_DIR`) wins over this.
+/// (same rule as `install.sh`). On Windows it is a folder of the Start menu. Anything the user configured (`--apps-dir`, `DOPPEL_APPS_DIR`) wins over this.
 #[must_use]
 pub fn default_apps_dir() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(dir) = doppel_platform::windows::default_dest_dir() {
+        return dir;
+    }
     let user = std::env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|home| home.is_absolute())
@@ -250,11 +254,12 @@ impl Context {
 
     /// Finds the official Claude app, or fails with [`CliError::BaseMissing`].
     ///
-    /// A `base_app_path` setting that points at nothing counts as "not installed" too.
+    /// A `base_app_path` setting that points at nothing counts as "not installed" too, where instances are copies
+    /// of that app.
     pub fn require_base(&self) -> Result<BaseApp> {
         let settings = self.settings()?;
         if let Some(path) = &settings.base_app_path {
-            if !path.exists() {
+            if self.platform.strategy().needs_rebuild_on_update() && !path.exists() {
                 return Err(CliError::BaseMissing);
             }
         }
@@ -284,6 +289,15 @@ impl Context {
         Ok(self.platform.launch_skipping_update_check(instance)?)
     }
 
+    /// Hands a sign-in link to an instance (or only prints that it would, without the link, in dry-run mode).
+    pub fn open_link(&self, instance: &Instance, link: &LoginLink) -> Result<()> {
+        if self.dry_run {
+            println!("dry-run: sign in {}", instance.app_path.display());
+            return Ok(());
+        }
+        Ok(self.platform.open_link(instance, link)?)
+    }
+
     /// Asks an instance to quit (or only prints that it would, in dry-run mode).
     pub fn quit(&self, instance: &Instance) -> Result<()> {
         if self.dry_run {
@@ -291,6 +305,15 @@ impl Context {
             return Ok(());
         }
         Ok(self.platform.quit(instance, QuitMode::Ask)?)
+    }
+
+    /// Asks the official Claude app to quit (or only prints that it would, in dry-run mode).
+    pub fn quit_official(&self, base: &BaseApp) -> Result<()> {
+        if self.dry_run {
+            println!("dry-run: quit {}", base.path.display());
+            return Ok(());
+        }
+        Ok(self.platform.quit_official(base)?)
     }
 
     /// Posts a desktop notification (or only prints it, in dry-run mode). Failures are ignored: a

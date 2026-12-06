@@ -62,7 +62,7 @@ pub fn error(message: &str) {
     imp::notice(message, true);
 }
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(target_os = "macos")]
 mod imp {
     use super::{Answer, strings};
     use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
@@ -99,7 +99,7 @@ mod imp {
     }
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(target_os = "macos"))]
 mod imp {
     use super::Answer;
 

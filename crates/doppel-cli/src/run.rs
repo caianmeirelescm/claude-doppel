@@ -2,7 +2,7 @@
 
 use std::io::{self, BufRead, IsTerminal, Write};
 
-use doppel_core::BuildStep;
+use doppel_core::{BuildStep, LoginMode};
 
 use crate::args::{
     AdoptArgs, Cli, Command, CreateArgs, DeleteArgs, EditArgs, IconArgs, InstanceArg, KeptArg,
@@ -163,8 +163,12 @@ fn cmd_create(ctx: &Context, args: CreateArgs) -> Result<u8> {
     }
     if !outcome.launched {
         println!(
-            "Open it with `doppel open {slug}`. To sign in, run `doppel login {slug}` (it closes the other Claude apps first).",
-            slug = instance.slug
+            "Open it with `doppel open {slug}`. To sign in, run `doppel login {slug}`{note}.",
+            slug = instance.slug,
+            note = match ctx.platform().login_mode() {
+                LoginMode::QuitOthers => " (it closes the other Claude apps first)",
+                LoginMode::PasteLink => "",
+            }
         );
     }
     Ok(0)
@@ -358,7 +362,30 @@ fn cmd_quit(ctx: &Context, args: &InstanceArg) -> Result<u8> {
     Ok(0)
 }
 
+/// Reads the pasted sign-in link: one line, so the user only has to press Enter.
+fn read_link() -> Result<String> {
+    use std::io::{BufRead, Read};
+    const LIMIT: u64 = 16 * 1024;
+    let mut line = String::new();
+    std::io::stdin()
+        .lock()
+        .take(LIMIT)
+        .read_line(&mut line)
+        .map_err(|_| CliError::invalid("cannot read the sign-in link from standard input"))?;
+    Ok(line)
+}
+
 fn cmd_login(ctx: &Context, args: &LoginArgs) -> Result<u8> {
+    if args.paste {
+        if std::io::stdin().is_terminal() {
+            println!("Paste the sign-in link (claude://…) and press Enter:");
+        }
+        let target = login::paste_link(ctx, &args.instance, &read_link()?)?;
+        if !ctx.dry_run {
+            println!("The link was handed to {:?}.", target.name);
+        }
+        return Ok(0);
+    }
     let plan = login::login_plan(ctx, &args.instance)?;
     if !plan.to_quit.is_empty() {
         println!(
@@ -368,7 +395,7 @@ fn cmd_login(ctx: &Context, args: &LoginArgs) -> Result<u8> {
         for item in &plan.to_quit {
             println!("  - {}", item.label);
         }
-        if plan.to_quit.iter().any(|item| item.official) {
+        if plan.to_quit.iter().any(login::QuitItem::official) {
             println!(
                 "Quitting the official Claude app ends its current session; save your work there first."
             );
@@ -380,6 +407,12 @@ fn cmd_login(ctx: &Context, args: &LoginArgs) -> Result<u8> {
     let outcome = login::login_execute(ctx, &plan)?;
     if !ctx.dry_run {
         println!("Opening {:?}.", outcome.target.name);
+    }
+    if plan.mode == LoginMode::PasteLink {
+        println!(
+            "Sign in with the code sent by e-mail. If the sign-in ends in your browser instead, copy the claude:// link it offers and run `doppel login {} --paste`.",
+            plan.target.slug
+        );
     }
     if !outcome.quit.is_empty() {
         println!("When you are signed in you can open the other Claude apps again.");

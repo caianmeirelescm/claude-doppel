@@ -102,11 +102,15 @@ export interface CliInstallStatus {
 }
 
 /** Answer of `get_status` and payload of the `base-app-changed` event. */
+export type InstanceStrategy = "bundle_copy" | "shortcut";
+
 export interface AppStatus {
   app_version: string;
   /** `macos`, `windows` or `linux`. */
   platform: string;
   supported: boolean;
+  /** Copies of Claude (macOS) or shortcuts to the installed one (Windows). */
+  strategy: InstanceStrategy;
   /** `null` means Claude Desktop is missing: show the welcome screen. */
   base: BaseInfo | null;
   base_error: string | null;
@@ -225,7 +229,11 @@ export interface QuitItem {
   official: boolean;
 }
 
+/** `paste_link`: nothing is quit; sign in with an e-mail code or paste the link (Windows). */
+export type LoginMode = "quit_others" | "paste_link";
+
 export interface LoginPlan {
+  mode: LoginMode;
   target: InstanceRef;
   to_quit: QuitItem[];
 }

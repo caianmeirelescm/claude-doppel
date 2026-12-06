@@ -1,6 +1,6 @@
 [package]
 name = "doppel-launcher"
-description = "Tiny launcher binary that becomes the main executable of each Doppel instance."
+description = "Tiny launcher binary that opens a Doppel instance."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,14 +9,30 @@ rust-version.workspace = true
 
 [dependencies]
 doppel-core.workspace = true
-plist = "1.8.0"
 
 # Native dialogs. Linux has no official Claude Desktop, so the launcher falls back to stderr there.
-[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+[target.'cfg(target_os = "macos")'.dependencies]
 rfd = { version = "0.17.2", default-features = false, features = ["common-controls-v6"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+plist = "1.8.0"
+
+[target.'cfg(windows)'.dependencies]
+doppel-platform.workspace = true
+uuid = "1.26.1"
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+tauri-winres = "0.3"
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+# A program of its own that also plays Claude (see the file), so it cannot use the test harness.
+[[test]]
+name = "windows_launch"
+harness = false

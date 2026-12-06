@@ -1,6 +1,6 @@
 //! The operating-system specific pieces the CLI needs, behind functions that compile everywhere.
 //!
-//! On macOS they call `doppel-platform`; on other systems they report that the feature is unavailable.
+//! On macOS and Windows they call `doppel-platform`; on other systems they report that the feature is unavailable.
 
 use std::path::{Path, PathBuf};
 
@@ -10,7 +10,11 @@ use crate::context::Options;
 use crate::error::Result;
 
 /// File name of the launcher binary.
-pub const LAUNCHER_FILE_NAME: &str = "doppel-launcher";
+pub const LAUNCHER_FILE_NAME: &str = if cfg!(windows) {
+    "doppel-launcher.exe"
+} else {
+    "doppel-launcher"
+};
 
 /// Where the launcher is looked for, in order, when no explicit path is given: next to the running `doppel`
 /// executable, one folder up (where `cargo` puts test executables' siblings), then the installed Doppel app.
@@ -22,6 +26,10 @@ pub fn launcher_candidates(exe: Option<&Path>, home: Option<&Path>) -> Vec<PathB
         if let Some(parent) = dir.parent() {
             list.push(parent.join(LAUNCHER_FILE_NAME));
         }
+    }
+    // The Windows installer puts the app, the CLI and the launcher in one folder.
+    if cfg!(windows) {
+        return list;
     }
     let app_binary = format!("Doppel for Claude.app/Contents/MacOS/{LAUNCHER_FILE_NAME}");
     list.push(Path::new("/Applications").join(&app_binary));
@@ -83,8 +91,42 @@ pub fn make_platform(
     Ok(Box::new(platform))
 }
 
+/// Builds the platform backend for this operating system with `dest_dir` as the folder that receives shortcuts.
+#[cfg(windows)]
+pub fn make_platform(
+    options: &Options,
+    settings: &Settings,
+    dest_dir: &Path,
+    _data_root: &Path,
+) -> Result<Box<dyn Platform>> {
+    use std::sync::Arc;
+
+    use doppel_platform::windows::{MoveToDir, WindowsPlatform};
+
+    let mut platform = WindowsPlatform::new()?
+        .dest_dir(dest_dir)
+        .preferred_family(settings.base_package_family.clone());
+    if let Some(root) = &options.data_root {
+        platform = platform.data_root(root);
+    }
+    if let Some(launcher) = resolve_launcher(options.launcher.as_deref()) {
+        platform = platform.launcher_path(launcher);
+    }
+    let home = match &options.home {
+        Some(home) => Some(home.clone()),
+        None => doppel_core::doppel_home().ok(),
+    };
+    if let Some(home) = home {
+        platform = platform.lock_dir(home.join("locks"));
+    }
+    if let Some(dir) = &options.trash_dir {
+        platform = platform.recycler(Arc::new(MoveToDir(dir.clone())));
+    }
+    Ok(Box::new(platform))
+}
+
 /// Builds the platform backend for this operating system.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn make_platform(
     _options: &Options,
     _settings: &Settings,
@@ -149,6 +191,7 @@ pub const DOPPEL_LOCAL_IDENTITY: &str = "Doppel Local Signing";
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn launcher_candidates_follow_the_documented_order() {
         let list = launcher_candidates(

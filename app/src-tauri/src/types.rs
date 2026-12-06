@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use doppel_cli::ops::list::ListEntry;
-use doppel_core::{IconSpec, LocalSigningAction, LocalSigningStatus};
+use doppel_core::{IconSpec, InstanceStrategy, LocalSigningAction, LocalSigningStatus, LoginMode};
 use serde::{Deserialize, Serialize};
 
 /// The official Claude app that instances are built from.
@@ -50,8 +50,10 @@ pub struct AppStatus {
     pub app_version: String,
     /// Operating system (`macos`, `windows`, `linux`).
     pub platform: String,
-    /// Whether this operating system can manage instances yet (only macOS today).
+    /// Whether this operating system can manage instances yet.
     pub supported: bool,
+    /// How instances are made here: copies of Claude, or shortcuts to the installed one.
+    pub strategy: InstanceStrategy,
     /// The official Claude app; `None` means the welcome screen is due.
     pub base: Option<BaseInfo>,
     /// Why the base app could not be used even though something is configured (for example a bad path).
@@ -206,6 +208,8 @@ pub struct QuitItem {
 /// What `login_plan` found: ask the user before calling `login_execute`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LoginPlan {
+    /// How the sign-in works here.
+    pub mode: LoginMode,
     /// The instance that will be opened.
     pub target: InstanceRef,
     /// The apps that will be quit first (empty when nothing is running).

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use doppel_core::{IconSpec, Instance, Version};
+use doppel_core::{IconSpec, Instance, InstanceHealth, Platform, Version};
 use serde::Serialize;
 
 use crate::context::Context;
@@ -78,9 +78,22 @@ pub struct ListReport {
     pub entries: Vec<ListEntry>,
 }
 
-/// Computes the status of one instance. `base` is the installed Claude version, if known.
+/// Computes the status of one instance. `base` is the installed Claude version, if known. A copy is inspected as an
+/// app bundle; a shortcut is checked by its backend and is never outdated.
 #[must_use]
-pub fn status_of(instance: &Instance, base: Option<&Version>) -> (Status, Option<String>) {
+pub fn status_of(
+    platform: &dyn Platform,
+    instance: &Instance,
+    base: Option<&Version>,
+) -> (Status, Option<String>) {
+    if !platform.strategy().needs_rebuild_on_update() {
+        return match platform.health(instance) {
+            Ok(InstanceHealth::Healthy) => (Status::UpToDate, None),
+            Ok(InstanceHealth::MissingApp) => (Status::MissingApp, None),
+            Ok(InstanceHealth::Broken(why)) => (Status::Broken, Some(why)),
+            Err(e) => (Status::Broken, Some(e.to_string())),
+        };
+    }
     let app = &instance.app_path;
     if app.symlink_metadata().is_err() {
         return (Status::MissingApp, None);
@@ -102,7 +115,8 @@ pub fn list(ctx: &Context) -> Result<ListReport> {
         .list()?
         .iter()
         .map(|instance| {
-            let (status, status_detail) = status_of(instance, base_version.as_ref());
+            let (status, status_detail) =
+                status_of(ctx.platform(), instance, base_version.as_ref());
             ListEntry {
                 id: instance.id.to_string(),
                 name: instance.name.clone(),
@@ -125,4 +139,31 @@ pub fn list(ctx: &Context) -> Result<ListReport> {
         base_version,
         entries,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::create::{CreateRequest, create};
+    use super::super::testing::Env;
+    use super::*;
+
+    #[test]
+    fn a_shortcut_is_checked_by_its_backend_and_is_never_outdated() {
+        let env = Env::new();
+        env.log.lock().unwrap().package_family = Some("Claude_x".to_owned());
+        let request = CreateRequest {
+            name: "Work".to_owned(),
+            icon: IconSpec::default(),
+            update_check: None,
+            claude_config_dir: None,
+            launch: false,
+        };
+        let made = create(&env.ctx, request, &mut |_| {}).unwrap().instance;
+        let newer = Version::parse("99.0.0").unwrap();
+        // No bundle, Info.plist or launcher is looked for.
+        let status = |base| status_of(env.ctx.platform(), &made, base);
+        assert_eq!(status(Some(&newer)), (Status::UpToDate, None));
+        std::fs::remove_dir_all(&made.app_path).unwrap();
+        assert_eq!(status(None), (Status::MissingApp, None));
+    }
 }

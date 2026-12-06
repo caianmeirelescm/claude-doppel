@@ -5,6 +5,14 @@ project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+
+- **Windows 11 (x64 and ARM64).** Instances are Start menu shortcuts that start the installed Claude with a data folder
+  of their own, each with its icon and its own taskbar button. They are never copied, signed or rebuilt.
+- Sign-in on Windows by e-mail code, or with a pasted `claude://` link (**Paste link**, `doppel login --paste`).
+- Interface in the Fluent style on Windows, light and dark.
+- Windows installer for the current user and `install.ps1`, with a mandatory checksum. They are not code signed yet.
+
 ## [0.1.0] — 2026-12-02
 
 First public version (0.1.0), macOS only.

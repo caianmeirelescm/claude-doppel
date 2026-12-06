@@ -75,14 +75,16 @@
         <button type="button" class="btn btn-primary btn-lg" onclick={download}>
           <Icon name="download" />{t.download}
         </button>
-        <button
-          type="button"
-          class="btn btn-lg"
-          onclick={elsewhere}
-          disabled={picking}
-        >
-          {t.elsewhere}
-        </button>
+        {#if !store.shortcut}
+          <button
+            type="button"
+            class="btn btn-lg"
+            onclick={elsewhere}
+            disabled={picking}
+          >
+            {t.elsewhere}
+          </button>
+        {/if}
       </div>
 
       {#if failure}

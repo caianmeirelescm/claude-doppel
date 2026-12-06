@@ -1,6 +1,9 @@
 // Every user-facing string lives here, so the UI can be translated later.
 // Functions are used where a string needs numbers or names.
 
+import { onWindows } from "./platform";
+import { windowsStrings } from "./strings.windows";
+
 export const REPO_URL = "https://github.com/caianmeirelescm/claude-doppel";
 
 /** Article the macOS approach is based on. Must stay allowed by the opener scope in capabilities/default.json. */
@@ -14,7 +17,7 @@ export interface Credit {
 }
 export const PRODUCT = "Doppel for Claude";
 
-export const strings = {
+const base = {
   appName: PRODUCT,
   slogan: "Doppelgänger your Claude",
   tagline: "Run several Claude accounts side by side.",
@@ -223,6 +226,17 @@ export const strings = {
     open: "Open",
     working: "Opening…",
     failed: "Could not start the sign-in.",
+    pasteIntro: (name: string) =>
+      `Open ${name} and sign in with the code sent to your e-mail, inside its own window.`,
+    pasteWhy:
+      "If you sign in with Google, your browser hands the account to the main Claude app instead. Do not accept that: copy the claude:// link the browser offers and paste it here.",
+    pasteLabel: "Sign-in link",
+    pastePlaceholder: "claude://…",
+    pasteHint:
+      "Hidden as you type. It is handed to this instance only, and never stored.",
+    pasteAction: "Use link",
+    pasteInvalid: "Paste a link that starts with claude://.",
+    pasteDone: (name: string) => `The link was handed to ${name}.`,
   },
 
   importCopy: {
@@ -403,7 +417,33 @@ export const strings = {
         : `${n} warnings, see Diagnostics.`,
     failed: "Something went wrong.",
   },
-} as const;
+};
+
+type Strings = typeof base;
+type Overrides = {
+  [K in keyof Strings]?: Strings[K] extends string
+    ? string
+    : Partial<Strings[K]>;
+};
+
+/** `over` on top of the strings of each section. */
+function withOverrides(over: Overrides): Strings {
+  const merged: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(over)) {
+    const section = merged[key];
+    merged[key] =
+      typeof value === "object" && typeof section === "object"
+        ? { ...section, ...value }
+        : value;
+  }
+  return merged as Strings;
+}
+
+export const macStrings = base;
+export const winStrings = withOverrides(windowsStrings);
+
+/** The words of this system. */
+export const strings: Strings = onWindows ? winStrings : macStrings;
 
 /** Friendly text for the status of an instance (running has its own chip). */
 export type StatusKey = keyof typeof strings.status;

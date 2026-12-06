@@ -213,7 +213,8 @@ mod tests {
         let mut req = request("Work");
         req.icon = IconSpec::custom(&png);
         req.update_check = Some(false);
-        req.claude_config_dir = Some("/cfg/work".into());
+        let config_dir = env.dir.path().join("cfg");
+        req.claude_config_dir = Some(config_dir.clone());
         req.launch = true;
         let outcome = create(&env.ctx, req, &mut |_| {}).unwrap();
         match &outcome.instance.icon.kind {
@@ -226,7 +227,7 @@ mod tests {
         assert!(!outcome.instance.update_check);
         assert_eq!(
             outcome.instance.claude_config_dir.as_deref(),
-            Some(std::path::Path::new("/cfg/work"))
+            Some(config_dir.as_path())
         );
         assert!(outcome.launched);
         assert_eq!(env.events(), ["build Work", "launch Work"]);

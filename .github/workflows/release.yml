@@ -1,6 +1,7 @@
 name: Release
 
-# Builds "Doppel for Claude.app" and its .dmg on macOS (Apple Silicon) and publishes a GitHub Release.
+# Builds "Doppel for Claude" (the .app and .dmg for Apple Silicon, the installers for Windows x64 and ARM64) and
+# publishes a GitHub Release.
 #
 # When it runs a release:
 #   - on a push to main whose version (kept in sync by scripts/check-versions.mjs) has no `v<version>` tag yet;
@@ -14,8 +15,9 @@ name: Release
 # the missing tag at the built commit right before publishing (and refuses a tag that exists at another commit). Tags
 # and releases created with GITHUB_TOKEN do not start other workflow runs, so there is no second run for the new tag.
 #
-# Three jobs: `plan` (what to do), `build` (macOS: gates, app, dmg, install test; read-only token; the files go to a
-# workflow artifact) and `publish` (Linux: the only job with a write token; one at a time).
+# The jobs: `plan` (what to do), `build` (macOS) and `build-windows` (gates, bundles, install test; read-only token;
+# the files go to workflow artifacts) and `publish` (Linux: the only job with a write token; one at a time). `publish`
+# joins the artifacts and writes the one SHA256SUMS.txt.
 # The release is created as a draft, every file is uploaded and checked, and only then it is published (a failed
 # upload never leaves a published release with missing files). The app is only ad-hoc signed and not notarized, so
 # the workflow needs no secrets (see the commented placeholders in the build step for the day a Developer ID is
@@ -150,6 +152,7 @@ jobs:
           DMG="target/release/bundle/dmg/Doppel for Claude_${VERSION}_aarch64.dmg"
           test -f "$DMG"
           cp "$DMG" "release-files/Doppel-for-Claude_${VERSION}_aarch64.dmg"
+          # For the test below; the published one is written by the publish job, for the files of every system.
           (cd release-files && shasum -a 256 Doppel-for-Claude_* > SHA256SUMS.txt && cat SHA256SUMS.txt)
           ls -l release-files
 
@@ -169,14 +172,128 @@ jobs:
       - name: Keep the files as a workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: release-files
-          path: release-files/*
+          name: release-macos-arm64
+          path: release-files/Doppel-for-Claude_*
+          if-no-files-found: error
+          retention-days: 14
+
+  build-windows:
+    name: Build (Windows ${{ matrix.arch }})
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read # the build never writes to the repository or the release
+    strategy:
+      matrix:
+        include:
+          - { arch: x64, runner: windows-latest, target: x86_64-pc-windows-msvc }
+          - { arch: arm64, runner: windows-11-arm, target: aarch64-pc-windows-msvc }
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      TARGET: ${{ matrix.target }}
+      ASSET: Doppel-for-Claude_${{ needs.plan.outputs.version }}_${{ matrix.arch }}-setup.exe
+      DOPPEL_TEST_NO_UI: "1" # no test may put a real notification or dialog on the runner
+    steps:
+      - name: Configure git line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (stable, with clippy and rustfmt)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.arch }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: app/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        run: pnpm -C app install --frozen-lockfile
+
+      - name: Check the version
+        run: |
+          node scripts/check-versions.mjs
+          test "v${VERSION}" = "${TAG}"
+
+      - name: clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: cargo test
+        run: cargo test --workspace
+
+      - name: Build the sidecars (doppel CLI and launcher, release profile)
+        run: pnpm -C app sidecars --target "$TARGET"
+
+      # The installer is not signed (no secrets).
+      - name: Build the installer
+        run: pnpm -C app tauri build --target "$TARGET" --bundles nsis
+
+      # install.ps1 expects this exact name (no spaces: GitHub would turn them into dots) and SHA256SUMS.txt.
+      - name: Collect the release files
+        run: |
+          set -euo pipefail
+          mkdir -p release-files
+          cp "target/${TARGET}/release/bundle/nsis/Doppel for Claude_${VERSION}_${{ matrix.arch }}-setup.exe" "release-files/${ASSET}"
+          # For the test below; the published one is written by the publish job, for the files of every system.
+          (cd release-files && sha256sum Doppel-for-Claude_* > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      # Runs the real installer against the files that are about to be published: install, install over it (which must
+      # replace the sidecars, https://github.com/tauri-apps/tauri/issues/15134) and uninstall.
+      - name: Test install.ps1 on the release files
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:DOPPEL_RELEASE_DIR = "$PWD\release-files"
+          $env:DOPPEL_VERSION = $env:TAG
+          $env:DOPPEL_INSTALL_DIR = "$env:RUNNER_TEMP\Doppel test"
+          . .\install.ps1
+          $files = 'doppel-app.exe', 'doppel.exe', 'doppel-launcher.exe'
+          $hashes = @{}
+          foreach ($file in $files) {
+            $hashes[$file] = (Get-FileHash "$env:DOPPEL_INSTALL_DIR\$file").Hash
+            Set-Content "$env:DOPPEL_INSTALL_DIR\$file" 'an older version'
+          }
+          . .\install.ps1
+          foreach ($file in $files) {
+            if ((Get-FileHash "$env:DOPPEL_INSTALL_DIR\$file").Hash -ne $hashes[$file]) { throw "$file was not replaced" }
+          }
+          $version = & "$env:DOPPEL_INSTALL_DIR\doppel.exe" --version
+          if (-not $version.EndsWith($env:VERSION)) { throw "Unexpected version: $version" }
+          # _?= keeps the uninstaller from running as a copy of itself that nobody waits for.
+          Start-Process "$env:DOPPEL_INSTALL_DIR\uninstall.exe" "/S _?=$env:DOPPEL_INSTALL_DIR" -Wait
+          foreach ($file in $files) {
+            if (Test-Path "$env:DOPPEL_INSTALL_DIR\$file") { throw "$file was left behind" }
+          }
+
+      - name: Keep the files as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-${{ matrix.arch }}
+          path: release-files/Doppel-for-Claude_*
           if-no-files-found: error
           retention-days: 14
 
   publish:
     name: Publish the release
-    needs: [plan, build]
+    needs: [plan, build, build-windows]
     if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -203,8 +320,17 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: release-files
+          pattern: release-*
+          merge-multiple: true
           path: release-files
+
+      - name: Write the checksums of every file
+        run: |
+          set -euo pipefail
+          cd release-files
+          sha256sum Doppel-for-Claude_* > ../SHA256SUMS.txt
+          mv ../SHA256SUMS.txt .
+          cat SHA256SUMS.txt
 
       - name: Write the release notes
         id: notes
@@ -230,6 +356,17 @@ jobs:
           `xattr -dr com.apple.quarantine "/Applications/Doppel for Claude.app"`. On macOS 15 and later,
           Control-click > Open no longer works. Do not disable Gatekeeper for your whole Mac. On an Intel Mac, build
           from source (see the README).
+
+          **Install (Windows 11, x64 or ARM64),** in a PowerShell window:
+
+          ```powershell
+          irm https://raw.githubusercontent.com/caianmeirelescm/claude-doppel/main/install.ps1 | iex
+          ```
+
+          It checks the SHA-256 checksum and installs for your user, without administrator rights. Read
+          [install.ps1](https://github.com/caianmeirelescm/claude-doppel/blob/main/install.ps1) before you run it. Or
+          download the `-setup.exe` of your architecture: it is **not signed yet**, so SmartScreen may ask you to
+          confirm (**More info > Run anyway**).
 
           `SHA256SUMS.txt` lists the checksum of every file. See the README for setup, usage and known limitations.
           EOF

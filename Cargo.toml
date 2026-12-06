@@ -34,3 +34,9 @@ tauri-build = { version = "2", features = [] }
 codegen-units = 1
 lto = true
 strip = true
+
+# Rendering an icon in a debug build takes seconds without this, and many tests do it.
+[profile.dev.package.image]
+opt-level = 2
+[profile.dev.package.doppel-icons]
+opt-level = 2

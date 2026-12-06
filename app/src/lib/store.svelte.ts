@@ -101,6 +101,8 @@ export class AppStore {
   instances = $derived(this.list?.instances ?? []);
   outdated = $derived(this.instances.filter((i) => i.status === "outdated"));
   claudeMissing = $derived(this.status !== null && this.status.base === null);
+  /** Instances are shortcuts to the installed Claude: nothing to sign, update or import. */
+  shortcut = $derived(this.status?.strategy === "shortcut");
   unsupported = $derived(this.status !== null && !this.status.supported);
   /** The blocking welcome screen: Claude is missing and the user has not got past it yet. */
   showWelcome = $derived(
@@ -113,7 +115,8 @@ export class AppStore {
   limitReached = $derived(this.count >= this.max);
   /** The default local certificate is selected but not usable yet: every build would fail until setup. */
   needsSigning = $derived(
-    this.status?.signing.choice === "doppel-local" &&
+    !this.shortcut &&
+      this.status?.signing.choice === "doppel-local" &&
       this.status.signing.ready === false,
   );
   canBuild = $derived(
@@ -227,8 +230,7 @@ export class AppStore {
         api.getSettings(),
         api.listKeptProfiles(),
       ]);
-      this.status = status;
-      if (status.base) this.seenClaude = true;
+      await this.applyStatus(status, false);
       this.list = list;
       this.settings = settings;
       this.kept = kept;

@@ -120,18 +120,24 @@ fn current_entry(ctx: &Context, snapshot: &Instance) -> Result<Instance> {
     Ok(current)
 }
 
+/// The variable that holds the home folder.
+const HOME_ENV: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+
 /// Expands a leading `~` and makes the path absolute (without touching the disk).
 pub fn expand_path(path: &Path) -> Result<PathBuf> {
     let text = path.to_string_lossy();
-    let expanded = if text == "~" || text.starts_with("~/") {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .filter(|h| h.is_absolute())
-            .ok_or_else(|| CliError::invalid("cannot expand `~`: HOME is not set"))?;
-        home.join(text[1..].trim_start_matches('/'))
-    } else {
-        path.to_path_buf()
-    };
+    let expanded =
+        if text == "~" || text.starts_with("~/") || (cfg!(windows) && text.starts_with(r"~\")) {
+            let home = std::env::var_os(HOME_ENV)
+                .map(PathBuf::from)
+                .filter(|h| h.is_absolute())
+                .ok_or_else(|| {
+                    CliError::invalid(format!("cannot expand `~`: {HOME_ENV} is not set"))
+                })?;
+            home.join(text[1..].trim_start_matches(std::path::is_separator))
+        } else {
+            path.to_path_buf()
+        };
     std::path::absolute(&expanded)
         .map_err(|e| CliError::invalid(format!("invalid path {}: {e}", expanded.display())))
 }
@@ -146,8 +152,8 @@ pub(crate) mod testing {
 
     use doppel_core::{
         BaseApp, BuildOptions, BuildOutcome, BuildStep, Error, Instance, InstanceStrategy,
-        LocalSigningAction, LocalSigningOutcome, LocalSigningSetup, LocalSigningStatus, Platform,
-        ProgressFn, QuitMode, Result as CoreResult, SigningIdentity, Store, Version,
+        LocalSigningAction, LocalSigningOutcome, LocalSigningSetup, LocalSigningStatus, LoginMode,
+        Platform, ProgressFn, QuitMode, Result as CoreResult, SigningIdentity, Store, Version,
     };
 
     use crate::context::{Context, PlatformFactory};
@@ -185,6 +191,8 @@ pub(crate) mod testing {
         pub delete_warnings: Vec<String>,
         /// Package family of the official app; set, the backend makes shortcuts instead of copies.
         pub package_family: Option<String>,
+        /// Where the data of every instance really is, when that is not its data folder.
+        pub physical_data: Option<PathBuf>,
     }
 
     /// The fake per-instance lock: it only exists once per instance, like the real one.
@@ -229,6 +237,12 @@ pub(crate) mod testing {
                 InstanceStrategy::BundleCopy
             }
         }
+        fn login_mode(&self) -> LoginMode {
+            match self.strategy() {
+                InstanceStrategy::BundleCopy => LoginMode::QuitOthers,
+                InstanceStrategy::Shortcut => LoginMode::PasteLink,
+            }
+        }
         fn discover_base(&self) -> CoreResult<BaseApp> {
             match &self.base {
                 Some(version) => Ok(BaseApp {
@@ -241,6 +255,20 @@ pub(crate) mod testing {
         }
         fn base_version(&self) -> CoreResult<Version> {
             Ok(self.discover_base()?.version)
+        }
+        fn validate_base(&self, path: &Path) -> CoreResult<BaseApp> {
+            Ok(BaseApp {
+                path: path.to_path_buf(),
+                ..self.discover_base()?
+            })
+        }
+        fn data_locations(&self, data_dir: &Path) -> doppel_core::DataLocations {
+            let physical = self.log.lock().unwrap().physical_data.clone();
+            doppel_core::DataLocations {
+                logical: data_dir.to_path_buf(),
+                physical: physical.unwrap_or_else(|| data_dir.to_path_buf()),
+                elsewhere: Vec::new(),
+            }
         }
         fn build(
             &self,
@@ -333,6 +361,11 @@ pub(crate) mod testing {
                 .unwrap()
                 .events
                 .push(format!("launch {}", instance.name));
+            Ok(())
+        }
+        fn open_link(&self, instance: &Instance, link: &doppel_core::LoginLink) -> CoreResult<()> {
+            let event = format!("link {} {}", instance.name, link.reveal());
+            self.log.lock().unwrap().events.push(event);
             Ok(())
         }
         fn launch_skipping_update_check(&self, instance: &Instance) -> CoreResult<()> {
@@ -596,12 +629,13 @@ mod tests {
 
     #[test]
     fn paths_are_expanded_and_made_absolute() {
-        let home = std::env::var("HOME").unwrap();
+        let home = std::env::var(HOME_ENV).unwrap();
         assert_eq!(
             expand_path(Path::new("~/x")).unwrap(),
             Path::new(&home).join("x")
         );
-        assert_eq!(expand_path(Path::new("/a/b")).unwrap(), Path::new("/a/b"));
+        let absolute = std::env::temp_dir().join("b");
+        assert_eq!(expand_path(&absolute).unwrap(), absolute);
         assert!(expand_path(Path::new("rel")).unwrap().is_absolute());
     }
 }

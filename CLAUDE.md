@@ -37,7 +37,7 @@ uma por conta. O plano completo, com arquitetura, marcos (M0–M8) e verificaç�
   `app/scripts/tauri.mjs` adiciona `--config`). Para gerar o bundle:
 
       pnpm -C app sidecars                          # cargo build --release + cópia para app/src-tauri/binaries/<nome>-<triple>
-      pnpm -C app tauri build --debug --bundles app
+      pnpm -C app tauri build --debug --bundles app          # no Windows: --bundles nsis
 
   `pnpm -C app tauri build` sem rodar `sidecars` antes falha com uma mensagem clara. `app/src-tauri/binaries/`
   fica fora do git (só `.gitkeep` e `README.md`). `pnpm -C app sidecars --debug` / `--target <triple>` existem.
@@ -83,8 +83,13 @@ Estes recursos são da máquina real do usuário. Nenhum worker usa sem OK, e no
 - **Nunca execute binários de `/Applications`** (nem o Claude oficial nem instâncias reais): uma vez um worker abriu
   o Claude oficial em cima do perfil da conta da empresa. Smoke tests só em cópias temporárias, com
   `--user-data-dir` temporário.
-- **Windows na CI**: compila tudo (clippy), mas só roda os testes dos crates neutros (`doppel-core`,
-  `doppel-icons`, `doppel-platform`, `doppel-app`) até existir o porte (ver `docs/PORTING.md`).
+- **Windows na CI**: roda `cargo test --workspace` inteiro e `scripts/test-install.ps1`.
+- **Windows, fora do alcance de testes e builds de desenvolvimento**: o Claude instalado (`WindowsApps`),
+  `%APPDATA%\Claude*`, `%LOCALAPPDATA%\Claude-Data`, `Packages\<família>`, o Menu Iniciar e o HKCU. Use
+  `WindowsConfig::for_tests` ou `DOPPEL_TEST_ROOT`. Abrir o Claude oficial, instalar o Doppel ou rodar `doppel create`
+  de verdade só com OK. Nunca escreva `UserChoice`, a chave `claude` nem NativeMessagingHosts, e nunca registre links de
+  login. Uma sessão do Claude Code dentro do Claude Desktop vê um AppData virtualizado: testes reais só em um terminal
+  aberto pelo Explorer.
 - **Fixtures portáveis**: caminhos sob pastas temporárias (nunca `"/foo"` literal em crates neutros) e blocos
   `#[cfg(unix)]` sem deixar `use` sobrando quando compilados fora — foi a causa das falhas recorrentes no Windows.
 

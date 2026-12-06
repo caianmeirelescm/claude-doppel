@@ -8,8 +8,8 @@ must not add code that redistributes Anthropic's software or assets, or that wea
 
 ## Development setup
 
-You need macOS 13 or later to build and run the whole app. The Rust and frontend checks also run on Linux and
-Windows (CI does that).
+You need macOS 13 or later, or Windows 11 with the Visual Studio C++ build tools, to build and run the whole app. The
+checks also run on Linux (CI does that).
 
 1. Install [rustup](https://rustup.rs) (`rustup` from Homebrew works). `rust-toolchain.toml` selects stable with
    `clippy` and `rustfmt`. If `cargo` is not on your `PATH` with the Homebrew rustup:
@@ -29,7 +29,7 @@ Useful commands:
 pnpm -C app dev                       # the UI in a browser at http://localhost:1420 with the mock backend
 pnpm -C app tauri dev                 # the real app (no sidecars: it looks for the launcher in the default places)
 pnpm -C app sidecars                  # release build of `doppel` and `doppel-launcher`, copied to app/src-tauri/binaries/
-pnpm -C app tauri build --bundles app,dmg
+pnpm -C app tauri build --bundles app,dmg    # on Windows: --bundles nsis
 cargo run -p doppel-cli -- --help     # the CLI without bundling it
 ```
 
@@ -57,6 +57,7 @@ node scripts/check-links.mjs        # relative links in the Markdown files must 
 node --test scripts/release.test.mjs  # the release helper scripts (tag needed, notes, prerelease/latest flags)
 bash scripts/test-release.sh        # release-plan.sh and release-publish.sh against a stubbed `gh`
 bash scripts/test-install.sh        # install.sh against fake releases, in temp folders (macOS only)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-install.ps1   # install.ps1 (Windows only)
 ```
 
 Tests never put a real notification or dialog on your screen: `doppel-cli` skips notifications under `cfg!(test)`,
@@ -71,7 +72,7 @@ That backend is used only outside Tauri.
 
 Run `pnpm -C app dev` and open the page in a browser. Without Tauri the UI talks to the mock backend, so you can work
 on screens without Claude installed and without touching your Mac. The URL query `?mock=<scenario>` picks a state:
-`claude-missing`, `empty`, `limit`, `no-signing`, `untrusted` or `expiring`. In the console, `__doppelMock` lets you
+`claude-missing`, `empty`, `limit`, `no-signing`, `untrusted` or `expiring`; `?platform=windows` shows the Windows interface. In the console, `__doppelMock` lets you
 simulate installing or removing Claude.
 
 The README screenshots in `docs/images/` come from this mock UI. `scripts/screenshots.mjs` regenerates them with a
@@ -99,6 +100,9 @@ These protect your own machine. They are not optional.
   Use temporary folders (`--apps-dir`, `--data-root`, `DOPPEL_HOME`, or the `tempfile` crate).
 - Never run binaries from `/Applications` in tests. Integration tests copy the official app into a temporary
   folder first.
+- On Windows, a test never touches `%APPDATA%\Claude*`, `%LOCALAPPDATA%\Claude-Data`, the Start menu, the registry or
+  the installed Claude: use `WindowsConfig::for_tests`, or `DOPPEL_TEST_ROOT` for a child process. Nothing ever writes
+  `WindowsApps`, `UserChoice`, the `claude` protocol or the native messaging hosts.
 - Never write to the real `~/.local/bin` from a test. The code that installs the `doppel` link takes the target
   folder as a parameter.
 - Never read, print or copy Keychain items, certificates or keys. Tests that need signing use a temporary keychain
@@ -113,7 +117,8 @@ These protect your own machine. They are not optional.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org): `feat(core): ...`,
   `fix(launcher): ...`, `docs: ...`, `chore(ci): ...`.
 - Rust: `cargo fmt`, no clippy warnings (`-D warnings`), documented public items. Frontend: `pnpm -C app format`
-  fixes Prettier issues; every user-facing string lives in `app/src/lib/strings.ts`.
+  fixes Prettier issues; every user-facing string lives in `app/src/lib/strings.ts`
+  (and `strings.windows.ts`).
 - Add tests with the change. A bug fix comes with a test that fails without it.
 - Update [CHANGELOG.md](CHANGELOG.md) under "Unreleased" for anything a user would notice.
 - When you change `README.md`, update `README.pt-BR.md` (the Brazilian Portuguese version) in the same PR.
@@ -122,7 +127,7 @@ These protect your own machine. They are not optional.
 
 1. Fork, create a branch (for example `feature/<short-name>`), make focused commits.
 2. Make sure the checks above pass.
-3. Open a pull request and fill in the template. Say how you tested it, and on which macOS version.
+3. Open a pull request and fill in the template. Say how you tested it, and on which system.
 
 ## Releasing
 
@@ -139,10 +144,11 @@ maintainer's explicit OK.
 4. That is all. The **Release** workflow (`.github/workflows/release.yml`) runs on every push to `main`. When the
    version in the three files has no `vX.Y.Z` tag yet, it checks the version, runs the checks, builds the sidecars
    and the app on a macOS runner, collects `Doppel-for-Claude_<version>_aarch64.dmg`,
-   `Doppel-for-Claude_<version>_aarch64.app.zip` and `SHA256SUMS.txt`, tests `install.sh` against those files, and
-   publishes the GitHub Release (the tag `vX.Y.Z` is created on the merge commit). A version that already has a tag
+   `Doppel-for-Claude_<version>_aarch64.app.zip`, does the same on Windows runners for
+   `Doppel-for-Claude_<version>_x64-setup.exe` and `..._arm64-setup.exe`, tests `install.sh` and `install.ps1` against
+   those files, writes one `SHA256SUMS.txt`, and publishes the GitHub Release (the tag `vX.Y.Z` is created on the merge commit). A version that already has a tag
    is skipped, so ordinary merges release nothing.
-5. Check the published release: `install.sh` (which installs the latest release) and the `.dmg`, on a clean user
+5. Check the published release: `install.sh`, `install.ps1` (which install the latest release) and the `.dmg`, on a clean user
    account if you can.
 
 You can also start the workflow by hand from the Actions tab (`workflow_dispatch`): on `main` it behaves like a push;

@@ -17,7 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use doppel_core::paths::same_app;
-use doppel_core::{Instance, LocalSigningStatus, SigningChoice, Version};
+use doppel_core::{Instance, InstanceHealth, LocalSigningStatus, Platform, SigningChoice, Version};
 use serde::Serialize;
 
 use crate::backend::{self, DOPPEL_LOCAL_IDENTITY, RequirementCheck};
@@ -498,6 +498,64 @@ fn signing_check(ctx: &Context) -> Check {
     }
 }
 
+/// The checks of an instance that starts the installed Claude (a shortcut): what it owns on disk, and its data.
+fn shortcut_checks(platform: &dyn Platform, instance: &Instance) -> Vec<Check> {
+    let scope = instance.name.as_str();
+    let app = instance.app_path.display();
+    let fix = format!("run `doppel rebuild {}`", instance.slug);
+    let mut checks = vec![match platform.health(instance) {
+        Ok(InstanceHealth::Healthy) => check(scope, "app", CheckStatus::Pass, app.to_string()),
+        Ok(InstanceHealth::MissingApp) => check(
+            scope,
+            "app",
+            CheckStatus::Fail,
+            format!("{app} does not exist; {fix}"),
+        ),
+        Ok(InstanceHealth::Broken(why)) => {
+            check(scope, "app", CheckStatus::Fail, format!("{why}; {fix}"))
+        }
+        Err(e) => check(scope, "app", CheckStatus::Fail, e.to_string()),
+    }];
+    let data = platform.data_locations(&instance.data_dir);
+    if data.is_redirected() {
+        checks.push(check(
+            scope,
+            "data location",
+            CheckStatus::Warn,
+            format!(
+                "the files of {} are really in {}, which goes away if Claude is uninstalled",
+                data.logical.display(),
+                data.physical.display()
+            ),
+        ));
+    }
+    checks.push(data_dir_check(instance, &data.physical));
+    checks
+}
+
+/// `data_dir` is where the files really are.
+fn data_dir_check(instance: &Instance, data_dir: &Path) -> Check {
+    let scope = instance.name.as_str();
+    if data_dir.is_dir() {
+        check(
+            scope,
+            "data directory",
+            CheckStatus::Pass,
+            data_dir.display().to_string(),
+        )
+    } else {
+        check(
+            scope,
+            "data directory",
+            CheckStatus::Warn,
+            format!(
+                "{} does not exist yet (created on the first launch)",
+                data_dir.display()
+            ),
+        )
+    }
+}
+
 fn instance_checks(instance: &Instance, base: Option<&Version>) -> Vec<Check> {
     let scope = instance.name.as_str();
     let app = &instance.app_path;
@@ -579,24 +637,7 @@ fn instance_checks(instance: &Instance, base: Option<&Version>) -> Vec<Check> {
         ),
     });
 
-    checks.push(if instance.data_dir.is_dir() {
-        check(
-            scope,
-            "data directory",
-            CheckStatus::Pass,
-            instance.data_dir.display().to_string(),
-        )
-    } else {
-        check(
-            scope,
-            "data directory",
-            CheckStatus::Warn,
-            format!(
-                "{} does not exist yet (created on the first launch)",
-                instance.data_dir.display()
-            ),
-        )
-    });
+    checks.push(data_dir_check(instance, &instance.data_dir));
     checks
 }
 
@@ -604,7 +645,21 @@ fn instance_checks(instance: &Instance, base: Option<&Version>) -> Vec<Check> {
 pub fn doctor(ctx: &Context) -> Result<DoctorReport> {
     let instances = ctx.store.list()?;
     let (base, base_version, base_path) = base_check(ctx);
-    let mut checks = vec![base, signing_check(ctx)];
+    let strategy = ctx.platform().strategy();
+    let mut checks = vec![base];
+    if strategy.signs_instances() {
+        checks.push(signing_check(ctx));
+    }
+    if !strategy.needs_rebuild_on_update() {
+        for instance in &instances {
+            checks.extend(shortcut_checks(ctx.platform(), instance));
+        }
+        // The browsers register their native messaging hosts elsewhere (the registry) where instances are shortcuts.
+        return Ok(DoctorReport {
+            checks,
+            native_hosts: Vec::new(),
+        });
+    }
 
     let known = KnownApps {
         instances: instances
@@ -653,9 +708,48 @@ mod tests {
     }
 
     fn manifest(name: &str, binary: &str) -> String {
-        format!(
-            "{{\"name\": \"{name}\", \"description\": \"x\", \"path\": \"{binary}\", \"type\": \"stdio\"}}"
-        )
+        serde_json::json!({"name": name, "description": "x", "path": binary, "type": "stdio"})
+            .to_string()
+    }
+
+    #[test]
+    fn redirected_data_is_looked_for_where_it_really_is() {
+        let env = crate::ops::testing::Env::new();
+        let instance = env
+            .ctx
+            .store
+            .add(doppel_core::NewInstance {
+                name: "Work".to_owned(),
+                icon: doppel_core::IconSpec::default(),
+                update_check: None,
+                claude_config_dir: None,
+                placement: doppel_core::Placement::Derived {
+                    app_path: env.ctx.app_path_for("Work"),
+                    data: env.ctx.data_layout(),
+                },
+            })
+            .unwrap();
+        let physical = env.dir.path().join("package").join("work");
+        {
+            let mut log = env.log.lock().unwrap();
+            log.package_family = Some("Claude_x".to_owned());
+            log.physical_data = Some(physical.clone());
+        }
+        let status = || {
+            let checks = shortcut_checks(env.ctx.platform(), &instance);
+            assert!(checks.iter().any(|c| c.name == "data location"));
+            let found = checks.iter().find(|c| c.name == "data directory").unwrap();
+            found.status
+        };
+        fs::create_dir_all(&instance.data_dir).unwrap();
+        assert_eq!(
+            status(),
+            CheckStatus::Warn,
+            "only the logical folder exists"
+        );
+        fs::remove_dir_all(&instance.data_dir).unwrap();
+        fs::create_dir_all(&physical).unwrap();
+        assert_eq!(status(), CheckStatus::Pass);
     }
 
     #[test]

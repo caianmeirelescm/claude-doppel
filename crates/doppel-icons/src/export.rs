@@ -16,7 +16,7 @@ use crate::resize::resize_rgba;
 pub const ICON_SIZES: [u32; 7] = [16, 32, 64, 128, 256, 512, 1024];
 
 /// Pixel sizes of the frames written into an `.ico` file (Windows allows at most 256).
-pub const ICO_SIZES: [u32; 6] = [16, 32, 48, 64, 128, 256];
+pub const ICO_SIZES: [u32; 9] = [16, 20, 24, 32, 40, 48, 64, 128, 256];
 
 /// Every `.icns` element Doppel writes: its type and the pixel size of its image.
 const ICNS_ELEMENTS: [(IconType, u32); 11] = [
