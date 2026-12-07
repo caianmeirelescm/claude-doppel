@@ -195,11 +195,12 @@ in the app's `Info.plist` as a fallback for when the store cannot be read.
   swaps the bundles with two renames and reopens the app once this process ends; on Windows it renames the sidecars
   that open instances may be running and starts the NSIS installer with `/S /UPDATE /R`. The app then quits.
   `clean_leftovers` removes, at start, the renamed sidecars and the download folders that no update holds: each
-  download keeps a lock file in its folder while it runs, so a second Doppel never removes it. On macOS, if neither the
-  new app nor the old one can be put in place, the staging folder with the old app is kept and the error names it. Nothing installs under `cfg(test)` or with
-  `DOPPEL_TEST_NO_UI`. The `check_app_updates` setting turns the check at start off. The page shows it at the top of Settings; on macOS,
-  `app_menu.rs` adds **Check for Updates…** to Tauri's default menu, which emits `menu-check-for-updates` so the page
-  opens Settings and checks.
+  download keeps a lock file in its folder while it runs, so a second Doppel never removes it, and a folder without
+  that file is never removed at all (the temporary folder is shared). On macOS, if neither the new app nor the old one
+  can be put in place, the staging folder with the old app is kept and the error names it. Nothing installs under
+  `cfg(test)` or with `DOPPEL_TEST_NO_UI`. The `check_app_updates` setting turns the check at start off. The page
+  shows it at the top of Settings; on macOS, `app_menu.rs` adds **Check for Updates…** to Tauri's default menu, which
+  emits `menu-check-for-updates` so the page opens Settings and checks.
 - **The app itself** is signed ad-hoc by Tauri in releases for now. Developer ID signing and notarization are planned.
 - On Windows the sidecars sit next to the app, the interface uses `theme-windows.css` and `strings.windows.ts`, and
   `user_path.rs` adds the install folder to the user `PATH` on request.

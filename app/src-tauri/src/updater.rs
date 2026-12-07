@@ -35,7 +35,6 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, SystemTime};
 
 use fs4::FileExt;
 use semver::Version;
@@ -62,9 +61,8 @@ const ASSET_SUFFIXES: [&str; 4] = [
 /// Prefix of the temporary folders of downloads.
 const TEMP_PREFIX: &str = "doppel-update-";
 /// A file in each download folder that the update using it keeps locked, so another Doppel leaves the folder alone.
+/// It also marks the folder as the updater's: a folder without it is never removed.
 const IN_USE_FILE: &str = ".in-use";
-/// A download folder without [`IN_USE_FILE`] (it is made just after the folder) is removed only after this long.
-const UNLOCKED_GRACE: Duration = Duration::from_secs(24 * 60 * 60);
 /// Most bytes `SHA256SUMS.txt` may have.
 const SUMS_MAX_BYTES: usize = 64 * 1024;
 
@@ -605,16 +603,16 @@ fn is_sidecar_leftover(file: &str) -> bool {
 /// Removes what earlier updates left: the temporary downloads that no update uses any more and, on Windows, the
 /// renamed sidecars that no open instance uses any more. Best effort; called when the app starts.
 pub fn clean_leftovers() {
-    remove_unused_downloads(&std::env::temp_dir(), SystemTime::now());
+    remove_unused_downloads(&std::env::temp_dir());
     #[cfg(windows)]
     if let Location::WindowsDir(dir) = current_location() {
         remove_sidecar_leftovers(&dir);
     }
 }
 
-/// Removes the download folders in `base` that no update holds (see [`DownloadDir`]). A folder whose lock file is
-/// missing may have just been made, so it stays until it is older than [`UNLOCKED_GRACE`] at `now`.
-pub fn remove_unused_downloads(base: &Path, now: SystemTime) {
+/// Removes the download folders in `base` that no update holds (see [`DownloadDir`]). The temporary folder is shared,
+/// so only a folder with [`IN_USE_FILE`] counts as the updater's; any other is left alone, whatever its name.
+pub fn remove_unused_downloads(base: &Path) {
     let Ok(entries) = fs::read_dir(base) else {
         return;
     };
@@ -626,25 +624,15 @@ pub fn remove_unused_downloads(base: &Path, now: SystemTime) {
         if !entry.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
         }
-        let unused = match OpenOptions::new().write(true).open(dir.join(IN_USE_FILE)) {
-            // Taking the lock proves its update ended; the file is closed again before the folder goes.
-            Ok(file) => FileExt::try_lock(&file).is_ok(),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => entry
-                .metadata()
-                .and_then(|m| m.modified())
-                .is_ok_and(|modified| is_stale(modified, now)),
-            Err(_) => false,
-        };
+        // Taking the lock proves its update ended; the file is closed again before the folder goes.
+        let unused = OpenOptions::new()
+            .write(true)
+            .open(dir.join(IN_USE_FILE))
+            .is_ok_and(|file| FileExt::try_lock(&file).is_ok());
         if unused {
             let _ = fs::remove_dir_all(&dir);
         }
     }
-}
-
-/// Whether something last changed at `modified` is older than [`UNLOCKED_GRACE`] at `now`.
-fn is_stale(modified: SystemTime, now: SystemTime) -> bool {
-    now.duration_since(modified)
-        .is_ok_and(|age| age > UNLOCKED_GRACE)
 }
 
 /// Removes the renamed sidecars of `dir` that are not running any more.
@@ -1261,27 +1249,25 @@ mod tests {
         let finished = base.path().join(format!("{TEMP_PREFIX}finished"));
         fs::create_dir(&finished).unwrap();
         fs::write(finished.join(IN_USE_FILE), "").unwrap();
-        // One made a moment ago, before its lock file.
-        let fresh = base.path().join(format!("{TEMP_PREFIX}fresh"));
-        fs::create_dir(&fresh).unwrap();
-        // Not ours.
+        // Not the updater's, even with a name like ours: no lock file, so never removed, however old.
+        let lookalike = base.path().join(format!("{TEMP_PREFIX}notes"));
+        fs::create_dir(&lookalike).unwrap();
+        fs::write(lookalike.join("notes.txt"), "keep me").unwrap();
         let other = base.path().join("something-else");
         fs::create_dir(&other).unwrap();
 
-        remove_unused_downloads(base.path(), SystemTime::now());
+        remove_unused_downloads(base.path());
         assert!(
             busy.path()
                 .join("Doppel-for-Claude_0.3.0_x64-setup.exe")
                 .exists()
         );
         assert!(!finished.exists());
-        assert!(fresh.exists());
+        assert_eq!(
+            fs::read_to_string(lookalike.join("notes.txt")).unwrap(),
+            "keep me"
+        );
         assert!(other.exists());
-
-        // A day later the folder without a lock file goes too; the busy one still stays.
-        remove_unused_downloads(base.path(), SystemTime::now() + UNLOCKED_GRACE * 2);
-        assert!(!fresh.exists());
-        assert!(busy.path().exists());
 
         // Once its update ends, the folder is removed with it.
         let path = busy.path().to_path_buf();
