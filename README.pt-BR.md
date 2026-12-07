@@ -39,6 +39,7 @@ nunca modifica esse app original.
 - Exclua com ou sem o login e os dados, e restaure uma instância cujos dados você manteve.
 - Um login guiado para cada instância (veja [Entrar em uma instância](#entrar-em-uma-instância)).
 - `doppel doctor` verifica as suas instâncias e alguns conflitos conhecidos.
+- O Doppel se atualiza sozinho a partir das releases do GitHub (veja [Atualizar o Doppel](#atualizar-o-doppel)).
 - Roda no macOS e no Windows 11. O Linux está no [roadmap](#roadmap).
 
 ### macOS e Windows
@@ -187,6 +188,33 @@ ferramenta dentro do app (`Doppel for Claude.app/Contents/MacOS/doppel`).
 
 **Windows.** Clique em **Add to PATH**, que adiciona a pasta de instalação ao `PATH` do seu usuário. Depois, abra um
 terminal novo. Remova a pasta na mesma página antes de desinstalar o Doppel, ou a entrada (inofensiva) fica.
+
+### Atualizar o Doppel
+
+O Doppel for Claude se atualiza sozinho a partir das releases do GitHub. A seção **Doppel for Claude**, no topo do
+**Settings**, mostra se há uma versão nova (o item Settings da barra lateral ganha um ponto, e o About também avisa;
+enquanto o Claude Desktop não está instalado, a tela de boas-vindas mostra a seção no lugar dele e tem **Check for
+Doppel updates**), e **Update to …** baixa o arquivo do seu sistema dessa release, confere o SHA-256 dele com o
+`SHA256SUMS.txt` da release, instala e abre o Doppel de novo. As instâncias e os dados delas não são tocados e podem
+ficar abertas.
+
+- **macOS:** o app novo é descompactado ao lado do atual. O bundle identifier, a versão e a assinatura dele são
+  conferidos antes de trocar os dois, e se algo falhar o app atual fica como estava. Isso funciona quando o Doppel está
+  numa pasta em que você pode escrever, como a que o instalador escolheu. Uma cópia que o macOS roda de um lugar
+  temporário só de leitura (App Translocation) não consegue se atualizar: mova-a para Aplicativos e abra de lá. Cada
+  instância mantém o launcher com que foi construída até ser reconstruída.
+- **Windows:** o instalador da versão nova roda em modo silencioso na mesma pasta e abre o Doppel no fim. Só uma cópia
+  instalada (com `uninstall.exe` ao lado) se atualiza sozinha.
+- **Quando ele verifica:** ao abrir, se **Check for updates when Doppel opens** estiver ligado (o padrão), e quando você
+  clica em **Check for updates** no Settings ou escolhe **Doppel for Claude > Check for Updates…** na barra de menus do
+  macOS. A verificação é uma requisição ao GitHub que baixa o pequeno `SHA256SUMS.txt` da
+  última release (o GitHub vê o seu IP e a versão do Doppel no user agent). Nada é baixado ou instalado até você clicar
+  no botão. Desligue a verificação no Settings ou com `doppel settings set check-app-updates off`.
+- **Confiança:** a mesma dos instaladores: HTTPS do GitHub mais o checksum da mesma release, que protege contra um
+  download corrompido, não contra uma release comprometida. Uma pré-release nunca é oferecida.
+- Quando o Doppel não consegue se atualizar (um build de desenvolvimento, um Mac Intel, uma pasta em que ele não pode
+  escrever), o Settings diz o motivo e aponta para a página da release. Rodar de novo o instalador de uma linha também
+  atualiza o Doppel.
 
 ## Primeiro uso
 
@@ -343,7 +371,7 @@ Commands:
 | `doppel signing setup [-y] [--renew]` | macOS: cria o "Doppel Local Signing" (ou repara a confiança nele). `--renew` substitui um certificado prestes a expirar. |
 | `doppel signing use <doppel-local\|adhoc\|identity:X>` | macOS: escolhe a identidade. É o mesmo que `doppel settings set signing`. |
 | `doppel settings get [--json]` | Mostra as configurações. |
-| `doppel settings set <KEY> <VALUE>` | Chaves: `base-app-path` (um caminho ou `auto`), `signing`, `max-instances` (1 a 10), `default-update-check` (`on`/`off`). |
+| `doppel settings set <KEY> <VALUE>` | Chaves: `base-app-path` (um caminho ou `auto`), `signing`, `max-instances` (1 a 10), `default-update-check` e `check-app-updates` (`on`/`off`). |
 
 `-y` é a forma curta de `--yes` (pula a confirmação).
 

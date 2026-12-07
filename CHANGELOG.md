@@ -5,6 +5,13 @@ project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+
+- Doppel for Claude updates itself: the **Doppel for Claude** section of **Settings** shows a newer release and
+  **Update to …** downloads it, checks its SHA-256 against the release's `SHA256SUMS.txt`, installs it and opens Doppel
+  again, on macOS and Windows. On macOS the menu bar has **Check for Updates…**. The check when Doppel opens can be
+  turned off in Settings or with `doppel settings set check-app-updates off`.
+
 ### Changed
 
 - On Windows, the About page and the empty instance list no longer carry the note about Cowork. It stays in the

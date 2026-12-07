@@ -22,14 +22,17 @@ use doppel_core::{
 use doppel_icons::{IconStyle, RgbaImage};
 
 use crate::error::{ApiError, ApiResult, ErrorCode};
-use crate::events::{BuildFailed, BuildFinished, BuildProgress, Event, EventSink, Operation};
-use crate::state::BaseIconCache;
+use crate::events::{
+    BuildFailed, BuildFinished, BuildProgress, Event, EventSink, Operation, UpdateProgress,
+};
+use crate::state::{AppState, BaseIconCache};
 use crate::types::{
     AppStatus, BaseInfo, BuildResult, ConfigDirChange, CreateInstanceRequest, DeleteResult,
     DoctorReport, EditInstanceRequest, InstanceList, InstanceRef, InstanceView, KeptProfileView,
     LoginPlan, LoginResult, PresetInfo, QuitItem, RebuildItem, RebuildSummary, SettingsView,
     SetupSigningResult, SigningIdentity, SigningStatus,
 };
+use crate::updater::{self, Fetch, Location, UpdateCheck, UpdatePhase};
 
 /// Size of the live icon preview, in pixels.
 pub const PREVIEW_SIZE: u32 = 256;
@@ -559,7 +562,8 @@ pub fn get_settings(ctx: &Context) -> ApiResult<SettingsView> {
     Ok(settings::get(ctx)?)
 }
 
-/// Changes one setting (`base-app-path`, `signing`, `max-instances`, `default-update-check`).
+/// Changes one setting (`base-app-path`, `signing`, `max-instances`, `default-update-check`,
+/// `check-app-updates`).
 ///
 /// A `base-app-path` other than `auto` goes through [`pick_base_app`], so it is validated.
 pub fn set_setting(ctx: &Context, key: &str, value: &str) -> ApiResult<SettingsView> {
@@ -690,6 +694,44 @@ pub fn preview_icon(ctx: &Context, cache: &BaseIconCache, spec: &IconSpec) -> Ap
     Ok(doppel_icons::to_png_base64(&rendered, PREVIEW_SIZE)?)
 }
 
+// ---------------------------------------------------------------------------------------------
+// Updates of Doppel for Claude itself
+// ---------------------------------------------------------------------------------------------
+
+/// Compares the latest GitHub release with this app and remembers, in `state`, what an update would install.
+pub fn check_for_update(
+    state: &AppState,
+    fetch: &dyn Fetch,
+    location: Location,
+) -> ApiResult<UpdateCheck> {
+    let current = semver::Version::parse(env!("CARGO_PKG_VERSION"))
+        .map_err(|e| ApiError::failed(format!("the version of this app is not valid: {e}")))?;
+    let suffix = updater::asset_suffix(std::env::consts::OS, std::env::consts::ARCH);
+    let (check, pending) =
+        updater::check(fetch, &current, suffix, location).map_err(ApiError::failed)?;
+    state.set_pending_update(pending);
+    Ok(check)
+}
+
+/// Installs what the last [`check_for_update`] found (events: `update-progress`). The caller holds the build lock
+/// and quits the app when this returns `Ok`: the new version opens once this process ends.
+pub fn install_update(state: &AppState, fetch: &dyn Fetch, sink: &dyn EventSink) -> ApiResult<()> {
+    if !updater::self_update_allowed() {
+        return Err(ApiError::new(
+            ErrorCode::Unsupported,
+            "Doppel does not update itself in tests.",
+        ));
+    }
+    let pending = state.pending_update().ok_or_else(|| {
+        ApiError::invalid("There is no update to install. Check for updates first.")
+    })?;
+    let phase = |phase| sink.emit(Event::UpdateProgress(UpdateProgress { phase }));
+    updater::install(fetch, &pending, &phase).map_err(ApiError::failed)?;
+    state.set_pending_update(None);
+    phase(UpdatePhase::Restarting);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -698,7 +740,7 @@ mod tests {
     use doppel_core::{LocalSigningAction, Rgb, palette};
 
     use super::*;
-    use crate::testing::{Env, Recorder, fake_claude_app, write_plist};
+    use crate::testing::{Env, FakeFetch, Recorder, fake_claude_app, write_plist};
 
     fn create_request(name: &str) -> CreateInstanceRequest {
         CreateInstanceRequest {
@@ -1632,6 +1674,82 @@ mod tests {
         assert!(
             env.state.try_busy().is_ok(),
             "the guard dropped with its thread"
+        );
+    }
+
+    // ---- updates of the app ---------------------------------------------------------------------
+
+    fn release_sums(version: &str) -> String {
+        let hash = "0".repeat(64);
+        [
+            "_aarch64.app.zip",
+            "_aarch64.dmg",
+            "_x64-setup.exe",
+            "_arm64-setup.exe",
+        ]
+        .iter()
+        .map(|suffix| format!("{hash}  Doppel-for-Claude_{version}{suffix}\n"))
+        .collect()
+    }
+
+    #[test]
+    fn a_check_remembers_what_an_update_would_install() {
+        let env = Env::new();
+        let fetch = FakeFetch::with_latest(&release_sums("99.0.0"));
+        let location = Location::MacBundle(PathBuf::from("Doppel for Claude.app"));
+        let check = check_for_update(&env.state, &fetch, location).unwrap();
+        assert!(check.available);
+        assert_eq!(check.current_version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(check.latest_version, "99.0.0");
+        let release_has_file =
+            updater::asset_suffix(std::env::consts::OS, std::env::consts::ARCH).is_some();
+        assert_eq!(env.state.pending_update().is_some(), release_has_file);
+
+        // Up to date: nothing to install any more.
+        let fetch = FakeFetch::with_latest(&release_sums(env!("CARGO_PKG_VERSION")));
+        let check = check_for_update(&env.state, &fetch, Location::Manual(String::new())).unwrap();
+        assert!(!check.available);
+        assert!(env.state.pending_update().is_none());
+
+        let error = check_for_update(
+            &env.state,
+            &FakeFetch::default(),
+            Location::Manual(String::new()),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Failed);
+    }
+
+    #[test]
+    fn the_app_never_installs_an_update_in_tests() {
+        let env = Env::new();
+        let fetch = FakeFetch::with_latest(&release_sums("99.0.0"));
+        check_for_update(
+            &env.state,
+            &fetch,
+            Location::WindowsDir(PathBuf::from("app")),
+        )
+        .unwrap();
+        let sink = Recorder::default();
+        let error = install_update(&env.state, &fetch, &sink).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Unsupported);
+        assert!(sink.names().is_empty());
+        assert_eq!(
+            fetch.asked.lock().unwrap().len(),
+            1,
+            "only the check went out"
+        );
+    }
+
+    #[test]
+    fn update_progress_has_its_event() {
+        let event = Event::UpdateProgress(UpdateProgress {
+            phase: UpdatePhase::Downloading,
+        });
+        assert_eq!(event.name(), "update-progress");
+        assert_eq!(
+            event.payload(),
+            serde_json::json!({ "phase": "downloading" })
         );
     }
 }

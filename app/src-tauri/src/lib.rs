@@ -10,8 +10,12 @@
 //! * [`state`]: the build lock, the context factory and the icon cache;
 //! * [`watcher`]: notices Claude Desktop being installed or removed;
 //! * [`window`]: the window material (macOS vibrancy behind the sidebar) and the command that reports it;
-//! * [`cli_install`]: the "install the `doppel` command in the terminal" symlink.
+//! * [`cli_install`]: the "install the `doppel` command in the terminal" symlink;
+//! * [`updater`]: updates of Doppel for Claude itself, from the GitHub releases;
+//! * [`app_menu`]: the macOS menu bar, with "Check for Updates…".
 
+#[cfg(target_os = "macos")]
+pub mod app_menu;
 pub mod cli_install;
 pub mod commands;
 pub mod error;
@@ -19,6 +23,7 @@ pub mod events;
 pub mod service;
 pub mod state;
 pub mod types;
+pub mod updater;
 #[cfg(windows)]
 mod user_path;
 pub mod watcher;
@@ -43,7 +48,12 @@ struct Watch(#[allow(dead_code)] Option<WatchHandle>);
 /// Panics if the Tauri runtime fails to start.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(app_menu::build)
+        .on_menu_event(app_menu::on_event);
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::for_system())
@@ -55,6 +65,8 @@ pub fn run() {
             app.manage(Watch(handle));
             // The page paints its sidebar transparent only when this succeeds (see `window::window_vibrancy`).
             app.manage(window::apply(app));
+            // What earlier updates left behind (downloads, sidecars that open instances used).
+            std::thread::spawn(updater::clean_leftovers);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -87,6 +99,8 @@ pub fn run() {
             commands::cli_install_status,
             commands::install_cli,
             commands::uninstall_cli,
+            commands::check_for_update,
+            commands::install_update,
             window::window_vibrancy,
         ])
         .run(tauri::generate_context!())

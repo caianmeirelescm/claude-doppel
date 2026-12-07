@@ -38,6 +38,8 @@ import type {
   SetupSigningResult,
   SigningIdentity,
   SigningStatus,
+  UpdateCheck,
+  UpdateProgress,
 } from "./types";
 
 export type * from "./types";
@@ -232,6 +234,15 @@ export const installCli = (replace = false) =>
 /** Removes the link when it points at this app (or nowhere). */
 export const uninstallCli = () => call<CliInstallStatus>("uninstall_cli");
 
+/** Looks for a newer release of Doppel for Claude on GitHub (only its `SHA256SUMS.txt` is downloaded). */
+export const checkForUpdate = () => call<UpdateCheck>("check_for_update");
+
+/**
+ * Downloads, checks and installs the update the last check found, then the app quits and opens again (events:
+ * `update-progress`). Only call it from a button. Rejects with `busy` while a build runs.
+ */
+export const installUpdate = () => call<void>("install_update");
+
 // ---- file pickers and links ---------------------------------------------------------------------
 
 type PickKind = "image" | "claude-app" | "copy" | "folder";
@@ -288,6 +299,16 @@ export const onBuildFinished = (
 export const onBuildFailed = (
   handler: (event: BuildFailed) => void,
 ): Promise<UnlistenFn> => subscribe<BuildFailed>("build-failed", handler);
+
+/** Where an update of Doppel itself is. */
+export const onUpdateProgress = (
+  handler: (event: UpdateProgress) => void,
+): Promise<UnlistenFn> => subscribe<UpdateProgress>("update-progress", handler);
+
+/** "Check for Updates…" was chosen in the app menu (macOS). */
+export const onMenuCheckForUpdates = (
+  handler: () => void,
+): Promise<UnlistenFn> => subscribe<null>("menu-check-for-updates", handler);
 
 /** Claude Desktop appeared or disappeared in `/Applications` or `~/Applications`. */
 export const onBaseAppChanged = (

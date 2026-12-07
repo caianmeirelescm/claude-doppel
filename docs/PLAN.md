@@ -228,5 +228,14 @@ Por padrão, as instâncias isolam só o login. O Claude Code e o Cowork embutid
 - **Releases:** publicadas automaticamente quando um push na `main` traz uma versão sem tag (bump de versão = publicar,
   só com OK do usuário); uma publicação por vez (`queue: max`), tag criada no commit do build, pré-releases nunca
   viram "latest".
+- **Atualização do próprio Doppel (2026-12-07):** checagem leve das releases do GitHub em vez do plugin updater do
+  Tauri. O app baixa só o `SHA256SUMS.txt` da última release, tira a versão dos nomes dos arquivos e, pelo botão
+  "Update to …", baixa o arquivo do sistema, confere o SHA-256 e instala (macOS: troca do `.app` com dois `rename`;
+  Windows: instalador NSIS silencioso, com os sidecars renomeados antes porque instâncias abertas os usam). Sem chave
+  de assinatura própria: mesmo modelo de confiança do `install.sh`/`install.ps1`. Checagem ao abrir ligada por padrão
+  (`check-app-updates`). A interface fica numa seção "Doppel for Claude" no topo do **Settings**, não no About, como
+  na maioria dos apps e na orientação da Microsoft (o About do Windows é uma seção do Settings); o About só avisa e
+  leva até lá. No macOS, "Check for Updates…" fica no menu do app logo abaixo de "About", como no Claude Desktop, e
+  abre o Settings já checando.
 - **Linux:** existe o Claude Desktop oficial para Linux em beta (`.deb`, Ubuntu/Debian); o porte usará atalhos
   `.desktop` com `--user-data-dir` (ver `docs/PORTING.md`).

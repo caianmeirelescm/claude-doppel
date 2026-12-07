@@ -63,7 +63,13 @@ describe("instances that are shortcuts", () => {
     expect(
       screen.queryByRole("button", { name: "Change…" }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    // The only switch is the one about updates of Doppel itself, not of instances.
+    expect(screen.getAllByRole("switch")).toHaveLength(1);
+    expect(
+      screen.getByRole("switch", {
+        name: "Check for updates when Doppel opens",
+      }),
+    ).toBeInTheDocument();
   });
 
   it("are not held back by a missing certificate", async () => {
