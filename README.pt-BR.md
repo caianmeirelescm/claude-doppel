@@ -52,7 +52,7 @@ O Doppel funciona de um jeito diferente em cada sistema, porque os sistemas inic
 | A pasta de dados dela        | `~/Library/Application Support/Claude-<slug>`                           | `%LOCALAPPDATA%\Claude-Data\Doppel-<slug>`                          |
 | Depois que o Claude atualiza | a instância se oferece para fazer o rebuild (verificação desligável)   | nada a fazer: ela sempre roda o Claude instalado                    |
 | Assinatura                   | estável, para manter as permissões de privacidade entre rebuilds        | não é necessária                                                    |
-| Login                        | o Doppel fecha antes os outros apps Claude                              | código por e-mail, ou colar o link `claude://`                      |
+| Login                        | o Doppel fecha antes os outros apps Claude                              | com um código enviado por e-mail (não com o Google)                 |
 | A exclusão vai para          | a Lixeira                                                               | a Lixeira do Windows                                                |
 | `doppel` no terminal         | um link em `~/.local/bin`                                               | a pasta de instalação adicionada ao `PATH` do seu usuário           |
 | Importar uma cópia feita à mão | sim (`doppel adopt`)                                                  | não                                                                 |
@@ -242,10 +242,19 @@ escolheu. Entre com aquela conta no navegador e volte ao app. Depois disso, voc�
 juntas. (`doppel login <instance>` faz o mesmo pelo terminal.) Fechar o seu app Claude principal também encerra as
 sessões que estão rodando nele, incluindo o Claude Code. Salve o seu trabalho antes.
 
-**Windows.** Clique em **Sign in**, que abre a instância, e entre com o **código enviado por e-mail**. Um login que
-termina no navegador (Google, por exemplo) devolve um link `claude://`, e o Windows sempre o entrega ao seu Claude
-principal: copie esse link em vez de abri-lo e use **Paste link** no card (ou `doppel login <instance> --paste`, que o
-lê da entrada). O link nunca é registrado em log nem guardado, e o Doppel não muda nenhum handler de links registrado.
+**Windows.** Um link `claude://` sempre vai para o seu Claude principal, então entre em uma instância com um **código
+enviado por e-mail**:
+
+1. Clique em **Sign in**, que abre a instância.
+2. Na janela dela, digite o seu endereço de e-mail. Não use **Continuar com o Google**: esse login vai para o seu Claude
+   principal. Uma conta criada com o Google também funciona, com o endereço do Gmail.
+3. O Claude envia um link de login por e-mail. Abra-o. Quando o navegador perguntar se quer abrir o Claude, escolha
+   **Cancelar**.
+4. Nessa página, escolha entrar com um código. Digite o código mostrado na janela da instância.
+
+O **Paste link** no card (ou `doppel login <instance> --paste`, que lê o link da entrada) entrega um link `claude://`
+copiado à instância. É uma alternativa que não foi verificada com um login real. O link nunca é registrado em log nem
+guardado, e o Doppel não muda nenhum handler de links registrado.
 
 ### Atualizações (macOS)
 
@@ -462,8 +471,8 @@ O que foi conferido no Windows, e como, está registrado em [docs/spikes/m7-wind
 ### Windows
 
 - **Uma atualização do Claude pode fechar as instâncias abertas.** O Doppel não as reabre.
-- **Um login pelo navegador volta para o seu Claude principal.** Use o código por e-mail, ou cole o link (veja
-  [Entrar em uma instância](#entrar-em-uma-instância)).
+- **Continuar com o Google não entra em uma instância.** O navegador devolve o login ao seu Claude principal. Use o
+  código por e-mail (veja [Entrar em uma instância](#entrar-em-uma-instância)).
 - **Comandos que mudam algo se recusam a rodar em um terminal dentro do Claude**, porque o Windows redireciona o
   AppData dele.
 - **O instalador ainda não é assinado**, então o SmartScreen pode pedir confirmação.
@@ -493,7 +502,7 @@ O que foi conferido no Windows, e como, está registrado em [docs/spikes/m7-wind
 | Sintoma | O que fazer |
 | ------- | ----------- |
 | O SmartScreen bloqueia o instalador | O instalador ainda não é assinado. Escolha **Mais informações > Executar assim mesmo**, ou use o instalador de uma linha, que confere o checksum. |
-| O login foi para o seu Claude principal | Copie o link `claude://` em vez de abri-lo e use **Paste link** (ou `doppel login <instance> --paste`). Ou entre com o código por e-mail. |
+| O login foi para o seu Claude principal | Confira em qual conta o seu Claude principal está. Depois entre na instância com o código por e-mail, não com o Google (veja [Entrar em uma instância](#entrar-em-uma-instância)). |
 | Um comando `doppel` se recusa a rodar | Você está em um terminal dentro do Claude. Abra você mesmo o PowerShell ou o Terminal do Windows e rode o comando ali. |
 | O atalho sumiu ou não abre a instância | Use **Repair** na instância (ou `doppel rebuild <instance>`). |
 | As instâncias fecharam depois que o Claude atualizou | Abra-as de novo; os dados delas são mantidos. |

@@ -49,7 +49,7 @@ Doppel works differently on each system, because the systems start Claude differ
 | Its data folder           | `~/Library/Application Support/Claude-<slug>`                         | `%LOCALAPPDATA%\Claude-Data\Doppel-<slug>`                        |
 | After Claude updates      | the instance offers to rebuild itself (update check, can be off)      | nothing to do: it always runs the installed Claude                |
 | Signing                   | stable signature, so privacy permissions are kept between rebuilds    | not needed                                                        |
-| Sign in                   | Doppel closes the other Claude apps first                             | code by e-mail, or paste the `claude://` link                     |
+| Sign in                   | Doppel closes the other Claude apps first                             | with a code sent by e-mail (not with Google)                      |
 | Delete goes to            | the Trash                                                             | the Recycle Bin                                                   |
 | `doppel` in the terminal  | a link in `~/.local/bin`                                              | the install folder added to your user `PATH`                      |
 | Import a hand-made copy   | yes (`doppel adopt`)                                                  | no                                                                |
@@ -230,10 +230,18 @@ account in the browser and return to the app. After that, you can open all your 
 (`doppel login <instance>` does the same from a terminal.) Quitting your main Claude app also stops the sessions running
 in it, including Claude Code. Save your work first.
 
-**Windows.** Press **Sign in**, which opens the instance, and sign in with the **code sent by e-mail**. A sign-in that
-ends in the browser (Google, for example) returns a `claude://` link, and Windows always gives it to your main Claude:
-copy that link instead of opening it, and use **Paste link** on the card (or `doppel login <instance> --paste`, which
-reads it from the input). The link is never logged or stored, and Doppel changes no registered link handler.
+**Windows.** A `claude://` link always goes to your main Claude, so sign in to an instance with a **code sent by
+e-mail**:
+
+1. Press **Sign in**, which opens the instance.
+2. In its window, type your e-mail address. Do not use **Continue with Google**: that sign-in goes to your main Claude.
+   An account you created with Google works too, with its Gmail address.
+3. Claude e-mails you a sign-in link. Open it. When the browser asks to open Claude, choose **Cancel**.
+4. On that page, choose to sign in with a code instead. Type the code it shows in the instance's window.
+
+**Paste link** on the card (or `doppel login <instance> --paste`, which reads the link from the input) hands a copied
+`claude://` link to the instance. It is a fallback that has not been verified with a real sign-in. The link is never
+logged or stored, and Doppel changes no registered link handler.
 
 ### Updates (macOS)
 
@@ -446,8 +454,8 @@ What was checked on Windows, and how, is recorded in [docs/spikes/m7-windows.md]
 ### Windows
 
 - **An update of Claude may close the open instances.** Doppel does not reopen them.
-- **A browser sign-in returns to your main Claude.** Use the code by e-mail, or paste the link (see
-  [Sign in](#sign-in-to-an-instance)).
+- **Continue with Google does not sign in an instance.** The browser returns it to your main Claude. Use the code by
+  e-mail (see [Sign in](#sign-in-to-an-instance)).
 - **Commands that change something refuse to run in a terminal inside Claude**, because Windows redirects its AppData.
 - **The installer is not signed yet**, so SmartScreen may ask you to confirm it.
 - **Not verified:** Cowork in an instance (it may not run in several at the same time), Claude in Chrome with several
@@ -476,7 +484,7 @@ What was checked on Windows, and how, is recorded in [docs/spikes/m7-windows.md]
 | Symptom                                               | What to do                                                                                                                                       |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | SmartScreen blocks the installer                      | The installer is not signed yet. Choose **More info > Run anyway**, or use the one-line installer, which checks the checksum.                  |
-| The sign-in went to your main Claude                  | Copy the `claude://` link instead of opening it, and use **Paste link** (or `doppel login <instance> --paste`). Or sign in with the code by e-mail. |
+| The sign-in went to your main Claude                  | Check which account your main Claude is in. Then sign in to the instance with the code by e-mail, not with Google (see [Sign in](#sign-in-to-an-instance)). |
 | A `doppel` command refuses to run                     | You are in a terminal inside Claude. Open PowerShell or Windows Terminal yourself and run it there.                                              |
 | The shortcut is missing or does not open the instance | **Repair** the instance (or `doppel rebuild <instance>`).                                                                                       |
 | The instances closed after Claude updated             | Open them again; their data is kept.                                                                                                             |
