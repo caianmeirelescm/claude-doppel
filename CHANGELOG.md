@@ -5,6 +5,8 @@ project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.2.1] — 2026-12-07
+
 ### Changed
 
 - README reorganized by system: a macOS and Windows comparison, and requirements, installation, sign-in,
