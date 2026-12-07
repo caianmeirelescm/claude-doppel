@@ -1,9 +1,6 @@
 // What the app says differently on Windows, where an instance is a shortcut to the installed Claude. Everything else
 // comes from strings.ts.
 
-const COWORK =
-  "Cowork may not run in several instances at the same time; this was not verified on Windows.";
-
 export const windowsStrings = {
   welcome: {
     lead: "Doppel opens the installed Claude Desktop several times, once for each account you use, so you can run them side by side.",
@@ -18,7 +15,6 @@ export const windowsStrings = {
       "Claude Desktop was not found. Your instances open again once it is installed; their logins and data are still there.",
   },
   grid: {
-    emptyBody: `Create your first instance to use another account side by side with your main Claude app. Each instance keeps its own login, name and icon. ${COWORK}`,
     tileHint: "",
   },
   card: {
@@ -63,9 +59,6 @@ export const windowsStrings = {
       `Not installed. This adds ${path} to your user PATH.`,
     done: "The `doppel` command is ready. Open a new terminal to use it.",
     removed: "The `doppel` command was removed from your PATH.",
-  },
-  about: {
-    description: `Create and manage several Claude Desktop instances, one per account, each with its own login, name and icon. ${COWORK}`,
   },
   toast: {
     rebuilt: (name: string) => `${name} was repaired.`,
