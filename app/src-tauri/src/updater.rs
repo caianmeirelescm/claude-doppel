@@ -412,8 +412,12 @@ pub fn install(
             windows::start_installer(&file, dir_of_app)
         }
         Location::Manual(why) => Err(why.clone()),
+        // Other systems never get here: a check offers them no automatic update (see `asset_suffix`).
         #[allow(unreachable_patterns)]
-        _ => Err("Doppel for Claude cannot update itself on this system.".to_owned()),
+        _ => {
+            let _ = file;
+            Err("Doppel for Claude cannot update itself on this system.".to_owned())
+        }
     }
 }
 
