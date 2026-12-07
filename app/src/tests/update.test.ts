@@ -33,7 +33,9 @@ describe("updates of Doppel itself", () => {
       ),
     ).toBeInTheDocument();
     expect(calls("check_for_update")).toHaveLength(1);
-    expect(screen.queryByText("Update available")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("New version of Doppel available"),
+    ).not.toBeInTheDocument();
     expect(
       updates.queryByRole("button", { name: /Update to/ }),
     ).not.toBeInTheDocument();
@@ -44,9 +46,9 @@ describe("updates of Doppel itself", () => {
     renderApp();
     await instancesScreen();
 
-    expect(await screen.findByText("Update available")).toBeInTheDocument();
+    const about = screen.getByRole("button", { name: /^About/ });
     expect(
-      screen.getByRole("button", { name: /^About.*Update available/ }),
+      await within(about).findByText("New version of Doppel available"),
     ).toBeInTheDocument();
     expect(
       await screen.findByText(

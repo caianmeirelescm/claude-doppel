@@ -421,7 +421,7 @@ const base = {
     auto: "Check for updates when Doppel opens",
     autoHint:
       "Looks at the latest release on GitHub. Nothing is downloaded or installed until you choose to update.",
-    badge: "Update available",
+    badge: "New version of Doppel available",
     toast: (v: string) =>
       `Doppel for Claude ${v} is available. Update it from About.`,
   },
