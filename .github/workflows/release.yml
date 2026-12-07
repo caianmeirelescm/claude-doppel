@@ -49,7 +49,7 @@ jobs:
       tag: ${{ steps.plan.outputs.tag }}
       version: ${{ steps.plan.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # all the tags, for scripts/release-tag-needed.mjs
 
@@ -73,7 +73,7 @@ jobs:
       TAG: ${{ needs.plan.outputs.tag }}
       DOPPEL_TEST_NO_UI: "1" # no test may put a real notification or dialog on the runner
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Rust (stable, with clippy and rustfmt)
         uses: dtolnay/rust-toolchain@stable
@@ -82,11 +82,11 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           package_json_file: app/package.json
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: pnpm
@@ -170,7 +170,7 @@ jobs:
 
       # The same files feed the publish job (a real release) or are only kept for inspection (a dry run).
       - name: Keep the files as a workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-macos-arm64
           path: release-files/Doppel-for-Claude_*
@@ -203,7 +203,7 @@ jobs:
       - name: Configure git line endings
         run: git config --global core.autocrlf false
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Rust (stable, with clippy and rustfmt)
         uses: dtolnay/rust-toolchain@stable
@@ -215,11 +215,11 @@ jobs:
         with:
           key: ${{ matrix.arch }}
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           package_json_file: app/package.json
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: pnpm
@@ -284,7 +284,7 @@ jobs:
           }
 
       - name: Keep the files as a workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-windows-${{ matrix.arch }}
           path: release-files/Doppel-for-Claude_*
@@ -316,9 +316,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: release-*
           merge-multiple: true
