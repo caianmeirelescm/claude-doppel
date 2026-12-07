@@ -917,19 +917,19 @@ mod tests {
     fn a_newer_release_is_offered_with_what_install_needs() {
         let fetch = fetch_with(&sums("0.3.0"));
         let location = Location::WindowsDir(PathBuf::from("app"));
-        let (check, pending) = check(
+        let (found, pending) = check(
             &fetch,
             &v("0.2.1"),
             Some("_x64-setup.exe"),
             location.clone(),
         )
         .unwrap();
-        assert!(check.available);
-        assert_eq!(check.current_version, "0.2.1");
-        assert_eq!(check.latest_version, "0.3.0");
-        assert_eq!(check.install, InstallSupport::Automatic);
-        assert_eq!(check.reason, None);
-        assert!(check.release_url.ends_with("/releases/tag/v0.3.0"));
+        assert!(found.available);
+        assert_eq!(found.current_version, "0.2.1");
+        assert_eq!(found.latest_version, "0.3.0");
+        assert_eq!(found.install, InstallSupport::Automatic);
+        assert_eq!(found.reason, None);
+        assert!(found.release_url.ends_with("/releases/tag/v0.3.0"));
         let pending = pending.unwrap();
         assert_eq!(pending.file, "Doppel-for-Claude_0.3.0_x64-setup.exe");
         assert_eq!(pending.sha256, HASH_B.to_ascii_lowercase());
@@ -945,47 +945,47 @@ mod tests {
             ("0.4.0-rc.1", "0.3.0"),
         ] {
             let fetch = fetch_with(&sums(latest));
-            let (check, pending) = check(
+            let (found, pending) = check(
                 &fetch,
                 &v(current),
                 Some("_aarch64.app.zip"),
                 Location::MacBundle(PathBuf::from("Doppel for Claude.app")),
             )
             .unwrap();
-            assert!(!check.available, "{current} -> {latest}");
+            assert!(!found.available, "{current} -> {latest}");
             assert!(pending.is_none());
         }
         // A prerelease is older than its release.
         let fetch = fetch_with(&sums("0.3.0"));
-        let (check, _) = check(
+        let (found, _) = check(
             &fetch,
             &v("0.3.0-rc.2"),
             None,
             Location::Manual(String::new()),
         )
         .unwrap();
-        assert!(check.available);
+        assert!(found.available);
     }
 
     #[test]
     fn an_update_that_cannot_install_itself_says_why() {
         let fetch = fetch_with(&sums("0.3.0"));
-        let (check, pending) =
+        let (found, pending) =
             check(&fetch, &v("0.2.0"), None, Location::WindowsDir("x".into())).unwrap();
-        assert!(check.available);
-        assert_eq!(check.install, InstallSupport::NoBuild);
-        assert!(check.reason.unwrap().contains("Build it from source"));
+        assert!(found.available);
+        assert_eq!(found.install, InstallSupport::NoBuild);
+        assert!(found.reason.unwrap().contains("Build it from source"));
         assert!(pending.is_none());
 
-        let (check, pending) = check(
+        let (found, pending) = check(
             &fetch,
             &v("0.2.0"),
             Some("_aarch64.app.zip"),
             Location::Manual("a development build".to_owned()),
         )
         .unwrap();
-        assert_eq!(check.install, InstallSupport::Manual);
-        assert_eq!(check.reason.as_deref(), Some("a development build"));
+        assert_eq!(found.install, InstallSupport::Manual);
+        assert_eq!(found.reason.as_deref(), Some("a development build"));
         assert!(pending.is_none());
     }
 

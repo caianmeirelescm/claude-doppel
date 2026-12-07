@@ -289,7 +289,8 @@ mod tests {
                 "base_app_path": null,
                 "signing": "doppel-local",
                 "max_instances": 10,
-                "default_update_check": true
+                "default_update_check": true,
+                "check_app_updates": true
             })
         );
     }
