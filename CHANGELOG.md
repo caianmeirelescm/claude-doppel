@@ -12,6 +12,11 @@ project uses [Semantic Versioning](https://semver.org).
   again, on macOS and Windows. On macOS the menu bar has **Check for Updates…**. The check when Doppel opens can be
   turned off in Settings or with `doppel settings set check-app-updates off`.
 
+### Changed
+
+- On Windows, the About page and the empty instance list no longer carry the note about Cowork. It stays in the
+  known limitations of the README, as not verified.
+
 ## [0.2.1] — 2026-12-07
 
 ### Changed
