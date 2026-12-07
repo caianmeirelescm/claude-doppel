@@ -72,7 +72,7 @@ That backend is used only outside Tauri.
 
 Run `pnpm -C app dev` and open the page in a browser. Without Tauri the UI talks to the mock backend, so you can work
 on screens without Claude installed and without touching your Mac. The URL query `?mock=<scenario>` picks a state:
-`claude-missing`, `empty`, `limit`, `no-signing`, `untrusted` or `expiring`; `?platform=windows` shows the Windows interface. In the console, `__doppelMock` lets you
+`claude-missing`, `empty`, `limit`, `no-signing`, `untrusted`, `expiring`, `update` or `update-manual`; `?platform=windows` shows the Windows interface. In the console, `__doppelMock` lets you
 simulate installing or removing Claude.
 
 The README screenshots in `docs/images/` come from this mock UI. `scripts/screenshots.mjs` regenerates them with a

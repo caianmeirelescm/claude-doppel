@@ -5,6 +5,12 @@ project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+
+- Doppel for Claude updates itself: **About > Updates** shows a newer release and **Update to …** downloads it, checks
+  its SHA-256 against the release's `SHA256SUMS.txt`, installs it and opens Doppel again, on macOS and Windows. The
+  check when Doppel opens can be turned off in About or with `doppel settings set check-app-updates off`.
+
 ## [0.2.1] — 2026-12-07
 
 ### Changed

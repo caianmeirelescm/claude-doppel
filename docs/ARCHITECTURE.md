@@ -31,7 +31,7 @@ claude-doppel/
 | `doppel-platform`  | `MacPlatform`: discovery, clone copy, plist editing, signing, verification, atomic swap, Launch Services, processes, the local certificate. `WindowsPlatform`: package discovery, shortcuts, launch, processes, Recycle Bin, taskbar identity |
 | `doppel-launcher`  | Runs when an instance is opened: update check, dialog, `exec` of the real binary                         |
 | `doppel-cli`       | `clap` definition, the operations (`list`, `create`, ..., `doctor`), rendering, `--json`, exit codes     |
-| `app/src-tauri`    | Tauri commands (async wrappers with a build lock), progress events, a watcher for Claude being installed, the "install `doppel` command" link |
+| `app/src-tauri`    | Tauri commands (async wrappers with a build lock), progress events, a watcher for Claude being installed, the "install `doppel` command" link, updates of the app itself |
 
 The app and the CLI call the **same operations** (`doppel_cli::ops`), so they cannot drift apart. The frontend
 only knows the commands and events of the Tauri backend (`app/src/lib/api.ts`); outside Tauri, `api.ts` falls back
@@ -135,7 +135,8 @@ carry a `schema_version`, and older files are migrated in memory when read (curr
     "base_app_path": null,
     "signing": { "kind": "doppel_local" },
     "max_instances": 10,
-    "default_update_check": true
+    "default_update_check": true,
+    "check_app_updates": true
   },
   "instances": [
     {
@@ -185,6 +186,16 @@ in the app's `Info.plist` as a fallback for when the store cannot be read.
 - **The `doppel` command.** `cli_install.rs` creates `~/.local/bin/doppel`, a symlink to the CLI inside the app. It
   never overwrites a regular file, replaces a link to elsewhere only on request, and takes its folders as parameters
   so tests use temporary directories. The CLI resolves its own symlink to find the launcher next to the real file.
+- **Updates of the app** (`updater.rs`). `check_for_update` downloads only the `SHA256SUMS.txt` of the latest release
+  (`releases/latest/download/`, a plain download with no API rate limit) and reads the version from the file names
+  `Doppel-for-Claude_<version>_<platform>`. What an update would install (file, checksum, location) stays in the
+  backend state, so the frontend never passes a URL or a path. `install_update` takes the build lock, downloads the
+  file with the system `curl` (HTTPS only, also on redirects), checks its SHA-256 and installs it, emitting
+  `update-progress`: on macOS it unpacks the `.app.zip` next to the app, checks the bundle id, version and signature,
+  swaps the bundles with two renames and reopens the app once this process ends; on Windows it renames the sidecars
+  that open instances may be running and starts the NSIS installer with `/S /UPDATE /R`. The app then quits.
+  `clean_leftovers` removes old downloads and renamed sidecars at start. Nothing installs under `cfg(test)` or with
+  `DOPPEL_TEST_NO_UI`. The `check_app_updates` setting turns the check at start off.
 - **The app itself** is signed ad-hoc by Tauri in releases for now. Developer ID signing and notarization are planned.
 - On Windows the sidecars sit next to the app, the interface uses `theme-windows.css` and `strings.windows.ts`, and
   `user_path.rs` adds the install folder to the user `PATH` on request.
@@ -225,4 +236,5 @@ pnpm -C app tauri build --bundles app,dmg frontend build, release build of the a
 `.github/workflows/ci.yml` runs the gates on macOS, Windows and Ubuntu. `.github/workflows/release.yml` runs on every
 push to `main` (and by hand); when the version has no `v<version>` tag yet, it repeats the gates on macOS, builds the
 bundle, and uploads the `.dmg` and a zipped `.app` to a draft GitHub Release. The same workflow builds an NSIS installer (per user) on Windows x64 and
-ARM64 runners, and one `SHA256SUMS.txt` is written for all the files before they are published. How to cut one is in [../CONTRIBUTING.md](../CONTRIBUTING.md#releasing).
+ARM64 runners, and one `SHA256SUMS.txt` is written for all the files before they are published. The file names and that one
+checksum file are a contract: `install.sh`, `install.ps1` and the app's updater all read them. How to cut one is in [../CONTRIBUTING.md](../CONTRIBUTING.md#releasing).
