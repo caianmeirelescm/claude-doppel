@@ -1164,11 +1164,14 @@ fn settings_round_trip_through_the_binary() {
         .success();
     env.run(&["settings", "set", "default-update-check", "off"])
         .success();
+    env.run(&["settings", "set", "check-app-updates", "off"])
+        .success();
     env.run(&["settings", "set", "signing", "identity:Some Name"])
         .success();
     let get = env.run(&["settings", "get", "--json"]).success().json();
     assert_eq!(get["max_instances"], 4);
     assert_eq!(get["default_update_check"], false);
+    assert_eq!(get["check_app_updates"], false);
     assert_eq!(get["signing"], "identity:Some Name");
     assert_eq!(env.run(&["settings", "set", "max-instances", "99"]).code, 1);
     assert_eq!(env.run(&["settings", "set", "nope", "1"]).code, 1);

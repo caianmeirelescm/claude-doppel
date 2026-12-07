@@ -12,6 +12,24 @@ project uses [Semantic Versioning](https://semver.org).
   folder, no arguments). It is never changed, does not count toward the instance limit, and `doppel list` still lists
   only instances.
 
+## [0.3.0] — 2026-12-07
+
+### Added
+
+- Doppel for Claude updates itself: the **Doppel for Claude** section of **Settings** shows a newer release and
+  **Update to …** downloads it, checks its SHA-256 against the release's `SHA256SUMS.txt`, installs it and opens Doppel
+  again, on macOS and Windows. On macOS the menu bar has **Check for Updates…**. The check when Doppel opens can be
+  turned off in Settings or with `doppel settings set check-app-updates off`. Versions before 0.3.0 cannot update
+  themselves: install this one with the one-line installer, the `.dmg` or the setup file, and later versions arrive
+  through the app.
+
+### Changed
+
+- On Windows, the About page and the empty instance list no longer carry the note about Cowork. It stays in the
+  known limitations of the README, as not verified.
+
+## [0.2.1] — 2026-12-07
+
 ### Changed
 
 - README reorganized by system: a macOS and Windows comparison, and requirements, installation, sign-in,

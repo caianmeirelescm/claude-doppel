@@ -9,6 +9,7 @@ use doppel_cli::{Context, Options};
 use doppel_icons::RgbaImage;
 
 use crate::error::{ApiError, ApiResult};
+use crate::updater::PendingUpdate;
 
 /// Opens a fresh [`Context`] (store, backend, folders). Called for every command, so a changed setting (the base
 /// app path) takes effect on the next call.
@@ -24,6 +25,7 @@ struct Inner {
     make_context: ContextFactory,
     busy: Arc<AtomicBool>,
     icons: BaseIconCache,
+    update: Mutex<Option<PendingUpdate>>,
 }
 
 impl AppState {
@@ -34,6 +36,7 @@ impl AppState {
                 make_context,
                 busy: Arc::new(AtomicBool::new(false)),
                 icons: BaseIconCache::default(),
+                update: Mutex::new(None),
             }),
         }
     }
@@ -60,6 +63,25 @@ impl AppState {
             return Err(ApiError::busy());
         }
         Ok(BusyGuard(self.inner.busy.clone()))
+    }
+
+    /// Remembers what the last update check found (`None`: nothing to install).
+    pub fn set_pending_update(&self, pending: Option<PendingUpdate>) {
+        *self
+            .inner
+            .update
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = pending;
+    }
+
+    /// What the last update check found to install, if anything.
+    #[must_use]
+    pub fn pending_update(&self) -> Option<PendingUpdate> {
+        self.inner
+            .update
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// The cache of the base app icon.

@@ -20,9 +20,15 @@ tauri-build.workspace = true
 doppel-cli.workspace = true
 doppel-core.workspace = true
 doppel-icons.workspace = true
+# Locks a download folder of an update while it is used (`src/updater.rs`). Same version as doppel-core.
+fs4 = "1.1.0"
 notify = "8.2.2"
+# Updates of the app itself (`src/updater.rs`): versions, SHA-256 of the downloads, staging folders.
+semver = "1.0.28"
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.11.3"
+tempfile = "3.27.0"
 tauri = { workspace = true, features = ["macos-private-api"] }
 tauri-plugin-dialog = "2.9.0"
 tauri-plugin-opener = "2.7.3"
@@ -30,6 +36,8 @@ tauri-plugin-opener = "2.7.3"
 # Real window material (vibrancy) behind the sidebar; macOS only, so other targets compile without it.
 [target.'cfg(target_os = "macos")'.dependencies]
 window-vibrancy = "0.8"
+# Reads the Info.plist of a downloaded update.
+plist = "1.10.5"
 
 # The user's PATH ("install the `doppel` command").
 [target.'cfg(windows)'.dependencies]
@@ -42,4 +50,3 @@ winreg = "0.56"
 [dev-dependencies]
 base64 = "0.23.1"
 image = { version = "0.25.9", default-features = false, features = ["png"] }
-tempfile = "3.27.0"

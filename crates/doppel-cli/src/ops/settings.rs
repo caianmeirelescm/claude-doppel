@@ -11,11 +11,12 @@ use crate::error::{CliError, Result};
 use super::expand_path;
 
 /// The keys `settings set` understands.
-pub const KEYS: [&str; 4] = [
+pub const KEYS: [&str; 5] = [
     "base-app-path",
     "signing",
     "max-instances",
     "default-update-check",
+    "check-app-updates",
 ];
 
 /// The settings as the command line shows them. The JSON form of this struct is the stable output of
@@ -30,6 +31,8 @@ pub struct SettingsView {
     pub max_instances: usize,
     /// Initial value of "check for updates on open" for new instances.
     pub default_update_check: bool,
+    /// Whether the Doppel app looks for a newer release of itself when it opens.
+    pub check_app_updates: bool,
 }
 
 /// How a signing choice is written on the command line.
@@ -76,6 +79,7 @@ pub fn view(settings: &Settings) -> SettingsView {
         signing: format_signing(&settings.signing),
         max_instances: settings.max_instances,
         default_update_check: settings.default_update_check,
+        check_app_updates: settings.check_app_updates,
     }
 }
 
@@ -101,7 +105,8 @@ pub fn use_base(ctx: &Context, base: &BaseApp) -> Result<Settings> {
 /// * `base-app-path`: a path, or `auto` to autodetect;
 /// * `signing`: `doppel-local`, `adhoc` or `identity:<name-or-sha1>`;
 /// * `max-instances`: `1` to `10`;
-/// * `default-update-check`: `on` or `off`.
+/// * `default-update-check`: `on` or `off`;
+/// * `check-app-updates`: `on` or `off`.
 pub fn set(ctx: &Context, key: &str, value: &str) -> Result<SettingsView> {
     let updated = match key {
         "base-app-path" => match value.trim() {
@@ -132,6 +137,10 @@ pub fn set(ctx: &Context, key: &str, value: &str) -> Result<SettingsView> {
         "default-update-check" => {
             let on = parse_bool(value)?;
             ctx.store.update_settings(|s| s.default_update_check = on)?
+        }
+        "check-app-updates" => {
+            let on = parse_bool(value)?;
+            ctx.store.update_settings(|s| s.check_app_updates = on)?
         }
         other => {
             return Err(CliError::invalid(format!(
@@ -192,6 +201,7 @@ mod tests {
         assert_eq!(defaults.signing, "doppel-local");
         assert_eq!(defaults.max_instances, 10);
         assert!(defaults.default_update_check);
+        assert!(defaults.check_app_updates);
         assert_eq!(defaults.base_app_path, None);
 
         let claude = env.dir.path().join("Claude.app");
@@ -199,11 +209,13 @@ mod tests {
         set(&env.ctx, "signing", "identity:ABCDEF").unwrap();
         set(&env.ctx, "max-instances", "3").unwrap();
         set(&env.ctx, "default-update-check", "off").unwrap();
+        set(&env.ctx, "check-app-updates", "off").unwrap();
         let view = get(&env.ctx).unwrap();
         assert_eq!(view.base_app_path.as_deref(), Some(claude.as_path()));
         assert_eq!(view.signing, "identity:ABCDEF");
         assert_eq!(view.max_instances, 3);
         assert!(!view.default_update_check);
+        assert!(!view.check_app_updates);
         // The store really holds it (a fresh read sees the same).
         let stored = env.ctx.store.settings().unwrap();
         assert_eq!(stored.signing, SigningChoice::Identity("ABCDEF".into()));
@@ -225,6 +237,7 @@ mod tests {
             ("max-instances", "many"),
             ("signing", "bogus"),
             ("default-update-check", "maybe"),
+            ("check-app-updates", "sometimes"),
         ] {
             assert!(set(&env.ctx, key, value).is_err(), "{key}={value}");
         }
@@ -276,7 +289,8 @@ mod tests {
                 "base_app_path": null,
                 "signing": "doppel-local",
                 "max_instances": 10,
-                "default_update_check": true
+                "default_update_check": true,
+                "check_app_updates": true
             })
         );
     }

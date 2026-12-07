@@ -1833,6 +1833,7 @@ mod tests {
             signing: SigningChoice::AdHoc,
             max_instances: 3,
             default_update_check: false,
+            check_app_updates: false,
         };
         store.set_settings(settings.clone()).unwrap();
         assert_eq!(Store::new(store.path()).settings().unwrap(), settings);

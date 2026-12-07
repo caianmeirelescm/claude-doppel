@@ -390,6 +390,8 @@ const base = {
   about: {
     title: "About",
     version: (v: string) => `Version ${v}`,
+    updateAvailable: (v: string) => `Version ${v} is available.`,
+    openSettings: "Update in Settings",
     description:
       "Create and manage several Claude Desktop instances, one per account, each with its own login, name and icon.",
     repo: "Source code on GitHub",
@@ -408,6 +410,36 @@ const base = {
       },
     ] as Credit[],
     license: "Released under the MIT license.",
+  },
+
+  update: {
+    title: "Doppel for Claude",
+    checking: "Checking for updates…",
+    check: "Check for updates",
+    checkFromWelcome: "Check for Doppel updates",
+    upToDate: (v: string) => `Up to date (version ${v}).`,
+    available: (latest: string, current: string) =>
+      `Version ${latest} is available. You have ${current}.`,
+    install: (v: string) => `Update to ${v}`,
+    notes: "What’s new",
+    openRelease: "Open the release page",
+    restartNote:
+      "Doppel for Claude downloads the update, checks it, installs it and opens again. Your instances are not touched and can stay open.",
+    manualNote: "Install this version yourself:",
+    phase: {
+      downloading: "Downloading the update…",
+      verifying: "Checking the download…",
+      installing: "Installing the update…",
+      restarting: "Opening the new version…",
+    },
+    auto: "Check for updates when Doppel opens",
+    autoHint:
+      "Looks at the latest release on GitHub. Nothing is downloaded or installed until you choose to update.",
+    badge: "New version of Doppel available",
+    toast: (v: string) =>
+      `Doppel for Claude ${v} is available. Update it in Settings.`,
+    toastWelcome: (v: string) =>
+      `Doppel for Claude ${v} is available. Update it below.`,
   },
 
   toast: {

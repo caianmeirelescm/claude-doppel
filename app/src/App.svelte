@@ -81,6 +81,10 @@
               <span class="side-count" aria-hidden="true">
                 {store.count}
               </span>
+            {:else if tab.id === "settings" && store.updateAvailable}
+              <span class="side-badge" title={strings.update.badge}>
+                <span class="sr-only">{strings.update.badge}</span>
+              </span>
             {/if}
           </button>
         {/each}

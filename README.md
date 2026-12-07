@@ -38,6 +38,7 @@ never modifies that original app.
 - Your main Claude app comes first in the grid as a read-only card marked **Official app** (see
   [The official Claude app](#the-official-claude-app)).
 - `doppel doctor` checks your instances and a few known conflicts.
+- Doppel updates itself from the GitHub releases (see [Updating Doppel](#updating-doppel)).
 - Runs on macOS and Windows 11. Linux is on the [roadmap](#roadmap).
 
 ### macOS and Windows
@@ -181,6 +182,31 @@ inside the app (`Doppel for Claude.app/Contents/MacOS/doppel`).
 
 **Windows.** Press **Add to PATH**, which adds the install folder to your user `PATH`. Open a new terminal afterwards.
 Remove it on the same page before you uninstall Doppel, or the (harmless) entry stays.
+
+### Updating Doppel
+
+Doppel for Claude updates itself from the GitHub releases. The **Doppel for Claude** section at the top of
+**Settings** shows whether a newer version is out (the Settings item in the sidebar gets a dot, and About mentions it;
+while Claude Desktop is not installed, the welcome screen shows it instead and has **Check for Doppel updates**), and
+**Update to …** downloads the file for your system from that release, checks its SHA-256 against the release's
+`SHA256SUMS.txt`, installs it and opens Doppel again. Your instances and their data are not touched, and they can stay
+open.
+
+- **macOS:** the new app is unpacked next to the current one. Its bundle identifier, version and signature are checked
+  before the two are swapped, and if anything fails the current app stays as it was. This works when Doppel is in a
+  folder you can write to, such as the one the installer chose. A copy that macOS runs from a temporary read-only place
+  (App Translocation) cannot update itself: move it to Applications and open it from there. Each instance keeps the
+  launcher it was built with until it is rebuilt.
+- **Windows:** the installer of the new version runs silently in the same folder and opens Doppel when it is done.
+  Only an installed copy (with `uninstall.exe` next to it) updates itself.
+- **When it looks:** when Doppel opens, if **Check for updates when Doppel opens** is on (the default), and when you
+  press **Check for updates** in Settings or choose **Doppel for Claude > Check for Updates…** in the macOS menu bar. A check is one request to GitHub that downloads the small `SHA256SUMS.txt` of the latest
+  release (GitHub sees your IP address and Doppel's version in the user agent). Nothing is downloaded or installed until
+  you press the button. Turn the check off in Settings or with `doppel settings set check-app-updates off`.
+- **Trust:** the same as the installers: HTTPS from GitHub plus the checksum from the same release, which protects
+  against a corrupt download, not against a compromised release. A prerelease is never offered.
+- When Doppel cannot update itself (a development build, an Intel Mac, a folder it cannot write to), Settings says why and
+  links to the release page. Running the one-line installer again also updates Doppel.
 
 ## First run
 
@@ -344,7 +370,7 @@ Commands:
 | `doppel signing setup [-y] [--renew]`                  | macOS: creates "Doppel Local Signing" (or repairs its trust). `--renew` replaces an expiring certificate. |
 | `doppel signing use <doppel-local\|adhoc\|identity:X>` | macOS: chooses the identity. Same as `doppel settings set signing`.                                  |
 | `doppel settings get [--json]`                         | Shows the settings.                                                                                  |
-| `doppel settings set <KEY> <VALUE>`                    | Keys: `base-app-path` (a path or `auto`), `signing`, `max-instances` (1 to 10), `default-update-check` (`on`/`off`). |
+| `doppel settings set <KEY> <VALUE>`                    | Keys: `base-app-path` (a path or `auto`), `signing`, `max-instances` (1 to 10), `default-update-check` and `check-app-updates` (`on`/`off`). |
 
 `-y` is short for `--yes` (skip the confirmation).
 

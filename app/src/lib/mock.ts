@@ -10,6 +10,8 @@
 //   no-signing       like the default, but the "Doppel Local Signing" certificate does not exist yet
 //   untrusted        the certificate exists but macOS does not trust it for code signing yet
 //   expiring         the certificate expires in a few weeks
+//   update           a newer Doppel for Claude is released and can be installed from Settings
+//   update-manual    a newer Doppel is released, but this copy cannot replace itself (a development build)
 //   official-running like the default, with the official Claude app running
 
 import type {
@@ -41,6 +43,8 @@ import type {
   SetupSigningResult,
   SigningIdentity,
   SigningStatus,
+  UpdateCheck,
+  UpdatePhase,
 } from "./types";
 import { onWindows } from "./platform";
 import { nameError } from "./validate";
@@ -53,6 +57,8 @@ export type Scenario =
   | "no-signing"
   | "untrusted"
   | "expiring"
+  | "update"
+  | "update-manual"
   | "official-running";
 
 export type PickKind = "image" | "claude-app" | "copy" | "folder";
@@ -65,8 +71,16 @@ const SCENARIOS: readonly Scenario[] = [
   "no-signing",
   "untrusted",
   "expiring",
+  "update",
+  "update-manual",
   "official-running",
 ];
+
+/** The version of Doppel the mock runs, and the one its "newer release" has. */
+const APP_VERSION = "0.1.0";
+const NEWER_APP_VERSION = "0.2.0";
+const RELEASES_URL =
+  "https://github.com/caianmeirelescm/claude-doppel/releases/tag/v";
 
 const INSTALLED_VERSION = "1.4.2";
 const OLD_VERSION = "1.3.9";
@@ -245,6 +259,35 @@ export interface MockControl {
   cliAvailable: boolean;
   /** Apps `login_plan` lists (labels; the official one is `Claude (official app)`); `null` is the default list. */
   running: string[] | null;
+  /** What `check_for_update` finds. */
+  update: UpdateCheck;
+  /** The next `check_for_update` fails with this error (GitHub cannot be reached, ...). */
+  failCheck: ApiError | null;
+  /** When set, `check_for_update` waits for it before answering (a slow network). */
+  holdCheck: Promise<void> | null;
+  /** The next `install_update` fails with this error, after the download. */
+  failUpdate: ApiError | null;
+  /** When set, `install_update` waits for it after the download starts (to inspect the progress). */
+  holdUpdate: Promise<void> | null;
+  /** Set when `install_update` finished: the real app would quit and open the new version now. */
+  restarted: boolean;
+}
+
+/** What `check_for_update` finds in a scenario. */
+function updateFor(scenario: Scenario): UpdateCheck {
+  const newer = scenario === "update" || scenario === "update-manual";
+  const latest = newer ? NEWER_APP_VERSION : APP_VERSION;
+  return {
+    current_version: APP_VERSION,
+    latest_version: latest,
+    available: newer,
+    release_url: RELEASES_URL + latest,
+    install: scenario === "update-manual" ? "manual" : "automatic",
+    reason:
+      scenario === "update-manual"
+        ? "This copy of Doppel is a development build, not an installed app."
+        : null,
+  };
 }
 
 class MockBackend {
@@ -262,6 +305,7 @@ class MockBackend {
     signing: "doppel-local",
     max_instances: 10,
     default_update_check: true,
+    check_app_updates: true,
   };
   private local: LocalSigningState = READY;
   private identities: SigningIdentity[] = [];
@@ -284,6 +328,12 @@ class MockBackend {
       cliLink: { state: "not_installed" },
       cliOnPath: true,
       cliAvailable: true,
+      update: updateFor(scenario),
+      failCheck: null,
+      holdCheck: null,
+      failUpdate: null,
+      holdUpdate: null,
+      restarted: false,
     };
     this.reset(scenario);
   }
@@ -303,6 +353,12 @@ class MockBackend {
     this.control.cliLink = { state: "not_installed" };
     this.control.cliOnPath = true;
     this.control.cliAvailable = true;
+    this.control.update = updateFor(scenario);
+    this.control.failCheck = null;
+    this.control.holdCheck = null;
+    this.control.failUpdate = null;
+    this.control.holdUpdate = null;
+    this.control.restarted = false;
     this.baseError = null;
     this.officialRunning = scenario === "official-running";
     this.claude =
@@ -314,6 +370,7 @@ class MockBackend {
       signing: "doppel-local",
       max_instances: scenario === "limit" ? 3 : 10,
       default_update_check: true,
+      check_app_updates: true,
     };
     this.local =
       scenario === "no-signing"
@@ -573,12 +630,51 @@ class MockBackend {
         return this.installCli(Boolean(args.replace));
       case "uninstall_cli":
         return this.uninstallCli();
+      case "check_for_update":
+        return this.checkForUpdate();
+      case "install_update":
+        return this.installUpdate();
       default:
         throw err(
           "failed",
           `The mock backend does not know the command ${command}.`,
         );
     }
+  }
+
+  private async checkForUpdate(): Promise<UpdateCheck> {
+    await this.control.holdCheck;
+    const failure = this.control.failCheck;
+    if (failure) {
+      this.control.failCheck = null;
+      throw failure;
+    }
+    return { ...this.control.update };
+  }
+
+  /** Pretends to download, check and install the update. Nothing real happens, ever. */
+  private async installUpdate(): Promise<void> {
+    const update = this.control.update;
+    if (!update.available || update.install !== "automatic")
+      throw err(
+        "invalid",
+        "There is no update to install. Check for updates first.",
+      );
+    const phase = async (p: UpdatePhase) => {
+      this.emit("update-progress", { phase: p });
+      await sleep(this.control.stepDelayMs);
+    };
+    await phase("downloading");
+    await this.control.holdUpdate;
+    await phase("verifying");
+    const failure = this.control.failUpdate;
+    if (failure) {
+      this.control.failUpdate = null;
+      throw failure;
+    }
+    await phase("installing");
+    this.emit("update-progress", { phase: "restarting" });
+    this.control.restarted = true;
   }
 
   private cliStatus(): CliInstallStatus {
@@ -678,7 +774,7 @@ class MockBackend {
     const count = this.instances.length;
     const max = this.settings.max_instances;
     return {
-      app_version: "0.1.0",
+      app_version: APP_VERSION,
       platform: this.windows ? "windows" : "macos",
       supported: true,
       strategy: this.windows ? "shortcut" : "bundle_copy",
@@ -1127,6 +1223,9 @@ class MockBackend {
       }
       case "default-update-check":
         this.settings.default_update_check = value === "on";
+        break;
+      case "check-app-updates":
+        this.settings.check_app_updates = value === "on";
         break;
       case "signing":
         this.settings.signing = value;

@@ -5,6 +5,7 @@
 //! running.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use doppel_core::IconSpec;
 use tauri::{AppHandle, Emitter, State};
@@ -22,6 +23,7 @@ use crate::types::{
     EditInstanceRequest, InstanceList, KeptProfileView, LoginPlan, LoginResult, PresetInfo,
     RebuildSummary, SettingsView, SetupSigningResult, SigningIdentity, SigningStatus,
 };
+use crate::updater::{self, Curl, UpdateCheck};
 #[cfg(windows)]
 use crate::user_path as command_install;
 
@@ -356,4 +358,32 @@ pub async fn install_cli(replace: Option<bool>) -> ApiResult<CliInstallStatus> {
 #[tauri::command]
 pub async fn uninstall_cli() -> ApiResult<CliInstallStatus> {
     blocking(command_install::remove_current).await
+}
+
+/// Looks for a newer release of Doppel for Claude on GitHub (downloads only the `SHA256SUMS.txt` of the latest
+/// release). Called when the app opens, if the `check-app-updates` setting is on, and by "Check for updates".
+#[tauri::command]
+pub async fn check_for_update(state: State<'_, AppState>) -> ApiResult<UpdateCheck> {
+    let state = state.inner().clone();
+    blocking(move || service::check_for_update(&state, &Curl, updater::current_location())).await
+}
+
+/// Downloads, checks and installs the update the last check found (events: `update-progress`), then quits: the new
+/// version opens on its own. Only the "Update" button calls it. Rejects with `busy` while a build runs.
+#[tauri::command]
+pub async fn install_update(app: AppHandle, state: State<'_, AppState>) -> ApiResult<()> {
+    let guard = state.try_busy()?;
+    let state = state.inner().clone();
+    let sink = TauriSink(app.clone());
+    blocking(move || {
+        let _guard = guard;
+        service::install_update(&state, &Curl, &sink)
+    })
+    .await?;
+    // Let the window show that it restarts, then quit.
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(800));
+        app.exit(0);
+    });
+    Ok(())
 }

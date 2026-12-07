@@ -1,5 +1,6 @@
 //! A fake backend and a temporary environment for the tests of the command layer (no window, no real apps).
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -13,6 +14,7 @@ use doppel_core::{
 
 use crate::events::{Event, EventSink};
 use crate::state::AppState;
+use crate::updater::{self, Fetch};
 
 /// What the fake backend did and how it behaves.
 #[derive(Debug, Default)]
@@ -164,6 +166,37 @@ impl Platform for Fake {
 /// A sink that records the events.
 #[derive(Default)]
 pub struct Recorder(pub Mutex<Vec<Event>>);
+
+/// A [`Fetch`] that serves fixed texts and files instead of GitHub, and records the URLs it was asked for.
+#[derive(Default)]
+pub struct FakeFetch {
+    pub texts: HashMap<String, String>,
+    pub files: HashMap<String, Vec<u8>>,
+    pub asked: Mutex<Vec<String>>,
+}
+
+impl FakeFetch {
+    /// Serves `sums` as the `SHA256SUMS.txt` of the latest release.
+    pub fn with_latest(sums: &str) -> Self {
+        let mut fetch = Self::default();
+        fetch
+            .texts
+            .insert(updater::latest_sums_url(), sums.to_owned());
+        fetch
+    }
+}
+
+impl Fetch for FakeFetch {
+    fn text(&self, url: &str) -> Result<String, String> {
+        self.asked.lock().unwrap().push(url.to_owned());
+        self.texts.get(url).cloned().ok_or_else(|| "404".to_owned())
+    }
+    fn file(&self, url: &str, dest: &Path) -> Result<(), String> {
+        self.asked.lock().unwrap().push(url.to_owned());
+        let bytes = self.files.get(url).ok_or_else(|| "404".to_owned())?;
+        fs::write(dest, bytes).map_err(|e| e.to_string())
+    }
+}
 
 impl EventSink for Recorder {
     fn emit(&self, event: Event) {

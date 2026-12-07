@@ -55,7 +55,7 @@ Rode antes de todo commit e antes de declarar qualquer coisa pronta (valem a par
     pnpm -C app test
 
 Os testes do frontend (Vitest + Testing Library, jsdom) rodam contra o backend de mentira `app/src/lib/mock.ts`, que
-só é usado fora do Tauri (navegador, `pnpm -C app dev`, testes); no navegador, `?mock=claude-missing|empty|limit|no-signing|untrusted|expiring|official-running`
+só é usado fora do Tauri (navegador, `pnpm -C app dev`, testes); no navegador, `?mock=claude-missing|empty|limit|no-signing|untrusted|expiring|update|update-manual|official-running`
 escolhe o cenário.
 
 Testes de integração (só macOS, precisam do Claude.app oficial instalado):
