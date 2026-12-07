@@ -426,6 +426,8 @@ const base = {
     badge: "New version of Doppel available",
     toast: (v: string) =>
       `Doppel for Claude ${v} is available. Update it in Settings.`,
+    toastWelcome: (v: string) =>
+      `Doppel for Claude ${v} is available. Update it below.`,
   },
 
   toast: {

@@ -184,10 +184,10 @@ Remove it on the same page before you uninstall Doppel, or the (harmless) entry 
 ### Updating Doppel
 
 Doppel for Claude updates itself from the GitHub releases. The **Doppel for Claude** section at the top of
-**Settings** shows whether a newer version is out (the Settings item in the sidebar gets a dot, and About mentions it),
-and **Update to …** downloads the file for your system from that release, checks its SHA-256 against the
-release's `SHA256SUMS.txt`, installs it and opens Doppel again. Your instances and their data are not touched, and they
-can stay open.
+**Settings** shows whether a newer version is out (the Settings item in the sidebar gets a dot, and About mentions it;
+while Claude Desktop is not installed, the welcome screen shows it instead), and **Update to …** downloads the file
+for your system from that release, checks its SHA-256 against the release's `SHA256SUMS.txt`, installs it and opens
+Doppel again. Your instances and their data are not touched, and they can stay open.
 
 - **macOS:** the new app is unpacked next to the current one. Its bundle identifier, version and signature are checked
   before the two are swapped, and if anything fails the current app stays as it was. This works when Doppel is in a

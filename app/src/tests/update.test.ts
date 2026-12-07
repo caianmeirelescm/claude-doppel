@@ -260,6 +260,58 @@ describe("updates of Doppel itself", () => {
     });
   });
 
+  it("can be installed from the welcome screen when Claude is missing", async () => {
+    mock.reset("claude-missing");
+    mock.control.update = {
+      ...mock.control.update,
+      latest_version: "0.2.0",
+      available: true,
+      release_url:
+        "https://github.com/caianmeirelescm/claude-doppel/releases/tag/v0.2.0",
+    };
+    const { user } = renderApp();
+    await screen.findByRole("heading", {
+      name: "Welcome to Doppel for Claude",
+    });
+
+    expect(
+      await screen.findByText(
+        "Doppel for Claude 0.2.0 is available. Update it below.",
+      ),
+    ).toBeInTheDocument();
+    const updates = await updatesSection();
+    await user.click(
+      await updates.findByRole("button", { name: "Update to 0.2.0" }),
+    );
+    expect(
+      await updates.findByText("Opening the new version…"),
+    ).toBeInTheDocument();
+    expect(mock.control.restarted).toBe(true);
+  });
+
+  it("answers the app menu on the welcome screen too", async () => {
+    mock.reset("claude-missing");
+    renderApp();
+    await screen.findByRole("heading", {
+      name: "Welcome to Doppel for Claude",
+    });
+    await waitFor(() => expect(calls("check_for_update")).toHaveLength(1));
+    // Nothing new: the welcome screen stays as it was.
+    expect(
+      screen.queryByRole("heading", { name: "Doppel for Claude", level: 2 }),
+    ).not.toBeInTheDocument();
+
+    mock.emit("menu-check-for-updates", null);
+    const updates = await updatesSection();
+    expect(
+      await updates.findByText("Up to date (version 0.1.0)."),
+    ).toBeInTheDocument();
+    expect(calls("check_for_update")).toHaveLength(2);
+    expect(
+      screen.getByRole("heading", { name: "Welcome to Doppel for Claude" }),
+    ).toBeInTheDocument();
+  });
+
   it("works the same on Windows", async () => {
     mock.reset("update", true);
     const { user } = renderApp();

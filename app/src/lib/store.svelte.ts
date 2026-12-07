@@ -98,6 +98,8 @@ export class AppStore {
   updateError = $state<string | null>(null);
   /** Where the update of Doppel is; `null` when none runs. */
   updatePhase = $state<UpdatePhase | null>(null);
+  /** The user asked for a check (button or app menu), so its result is shown even when nothing is new. */
+  updateRequested = $state(false);
 
   private unlisten: UnlistenFn[] = [];
   private poll: ReturnType<typeof setInterval> | undefined;
@@ -563,14 +565,22 @@ export class AppStore {
   async checkForUpdate(manual = true): Promise<void> {
     if (this.updateChecking || this.updatePhase) return;
     this.updateChecking = true;
-    if (manual) this.updateError = null;
+    if (manual) {
+      this.updateError = null;
+      this.updateRequested = true;
+    }
     try {
       const found = await api.checkForUpdate();
       if (this.disposed) return;
       this.update = found;
       this.updateError = null;
       if (!manual && found.available)
-        this.toast("info", strings.update.toast(found.latest_version));
+        this.toast(
+          "info",
+          this.showWelcome
+            ? strings.update.toastWelcome(found.latest_version)
+            : strings.update.toast(found.latest_version),
+        );
     } catch (e) {
       if (manual) this.updateError = errorText(api.toApiError(e));
     } finally {
