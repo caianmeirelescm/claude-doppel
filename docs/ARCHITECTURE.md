@@ -222,7 +222,7 @@ pnpm -C app tauri build --bundles app,dmg frontend build, release build of the a
                                           .app and .dmg in target/release/bundle/
 ```
 
-`.github/workflows/ci.yml` runs the gates on macOS, Windows and Ubuntu. `.github/workflows/release.yml` runs on a
-`v*` tag (or by hand), repeats the gates on macOS, builds the bundle, and uploads the `.dmg`, a zipped `.app` and a
-checksum file to a draft GitHub Release. The same workflow builds an NSIS installer (per user) on Windows x64 and
+`.github/workflows/ci.yml` runs the gates on macOS, Windows and Ubuntu. `.github/workflows/release.yml` runs on every
+push to `main` (and by hand); when the version has no `v<version>` tag yet, it repeats the gates on macOS, builds the
+bundle, and uploads the `.dmg` and a zipped `.app` to a draft GitHub Release. The same workflow builds an NSIS installer (per user) on Windows x64 and
 ARM64 runners, and one `SHA256SUMS.txt` is written for all the files before they are published. How to cut one is in [../CONTRIBUTING.md](../CONTRIBUTING.md#releasing).

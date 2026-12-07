@@ -30,36 +30,51 @@ never modifies that original app.
 
 ## Features
 
-- Create, rename, re-icon, rebuild and delete up to 10 instances from a GUI, or from the `doppel` command line.
+- Create, rename, re-icon and delete up to 10 instances from a GUI, or from the `doppel` command line.
 - Each instance has its own data folder, so its login, chats and settings never mix with another account.
 - Icons: color presets that recolor the Claude star, your own image, and an optional one or two character badge.
-- Instances are signed with a stable identity, so macOS keeps their privacy permissions (Screen Recording,
-  Accessibility, Microphone, ...) between rebuilds. By default Doppel creates a self-signed certificate on your
-  Mac for this; no Apple account is needed.
-- Optional update check when an instance opens: if the official Claude app is newer, the instance offers to
-  rebuild itself. The check can be turned off per instance.
-- Copies are made with APFS clones, so they take little extra disk space.
-- A guided sign-in that closes the other Claude apps first (see [Sign in](#sign-in-to-an-instance)).
-- `doppel doctor` checks signatures, the signing identity and a few known conflicts.
-- macOS and Windows 11 (see [Windows](#windows) for what differs). Linux is on the [roadmap](#roadmap).
+- Delete with or without the login and data, and restore an instance whose data you kept.
+- A guided sign-in for each instance (see [Sign in to an instance](#sign-in-to-an-instance)).
+- `doppel doctor` checks your instances and a few known conflicts.
+- Runs on macOS and Windows 11. Linux is on the [roadmap](#roadmap).
+
+### macOS and Windows
+
+Doppel works differently on each system, because the systems start Claude differently:
+
+|                           | macOS                                                                 | Windows 11                                                        |
+| ------------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| An instance is            | a copy of `Claude.app` (an APFS clone, so it takes little disk space) | a Start menu shortcut that starts the installed Claude            |
+| It appears in             | Applications and the Dock, with its name and icon                     | the Start menu and the taskbar, with its name, icon and own button |
+| Its data folder           | `~/Library/Application Support/Claude-<slug>`                         | `%LOCALAPPDATA%\Claude-Data\Doppel-<slug>`                        |
+| After Claude updates      | the instance offers to rebuild itself (update check, can be off)      | nothing to do: it always runs the installed Claude                |
+| Signing                   | stable signature, so privacy permissions are kept between rebuilds    | not needed                                                        |
+| Sign in                   | Doppel closes the other Claude apps first                             | with a code sent by e-mail (not with Google)                      |
+| Delete goes to            | the Trash                                                             | the Recycle Bin                                                   |
+| `doppel` in the terminal  | a link in `~/.local/bin`                                              | the install folder added to your user `PATH`                      |
+| Import a hand-made copy   | yes (`doppel adopt`)                                                  | no                                                                |
 
 ## Requirements
 
-For macOS; those for Windows are in [Windows](#windows).
+### macOS
 
-- macOS 13 or later, on Apple Silicon or Intel.
+- macOS 13 or later, on Apple Silicon or Intel. The prebuilt releases (the installer and the `.dmg`) are built for
+  Apple Silicon; on an Intel Mac, [build from source](#build-from-source).
 - The official Claude Desktop app installed (from [claude.ai/download](https://claude.ai/download)).
 - Free disk space for each instance. APFS clones share most of the data with the original until it changes.
 - No Apple Developer account. Doppel creates its own local signing certificate; an Apple Development certificate
   is optional.
 
-The prebuilt releases (the installer and the `.dmg`) are built for Apple Silicon. On an Intel Mac, build from source.
+### Windows
+
+- Windows 11 (build 22000 or later), x64 or ARM64. Windows 10 is not supported.
+- Claude Desktop installed from [claude.ai/download](https://claude.ai/download) or the Microsoft Store. The older
+  installation of Claude that is not a Windows package is detected but not supported.
+- No administrator rights: Doppel installs for your user.
 
 ## Install
 
-On Windows, see [Windows](#windows). On macOS, pick one of three ways.
-
-### 1. One-line installer (recommended)
+### macOS: one-line installer (recommended)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/caianmeirelescm/claude-doppel/main/install.sh | bash
@@ -69,7 +84,7 @@ The script downloads the latest release from GitHub, checks its SHA-256 checksum
 **Doppel for Claude** in `/Applications` (or `~/Applications` if you cannot write to `/Applications`). It needs no
 administrator rights, refuses to run while Doppel is open or while another installer is working in the same folder,
 and only ever replaces an older Doppel for Claude. "Latest" means the latest stable release: a prerelease
-(for example `v0.2.0-rc.1`) is never picked. Set `DOPPEL_VERSION=v0.1.0` to install a specific version (a prerelease
+(for example `v0.3.0-rc.1`) is never picked. Set `DOPPEL_VERSION=v0.2.0` to install a specific version (a prerelease
 too) or `DOPPEL_INSTALL_DIR=<folder>` to choose the folder.
 
 Why this does not trigger the macOS "unidentified developer" warning: macOS marks files that a *browser*
@@ -79,7 +94,7 @@ notarized (see the [roadmap](#roadmap)), and the checksum comes from the same re
 against a corrupt download, not against a compromised release. As with any `curl | bash`, **read the script first**:
 [install.sh](install.sh) is short, and you can download it, read it and run it with `bash install.sh`.
 
-### 2. Download the `.dmg`
+### macOS: download the `.dmg`
 
 1. Download the `.dmg` (named like `Doppel-for-Claude_<version>_aarch64.dmg`) from the
    [Releases](https://github.com/caianmeirelescm/claude-doppel/releases) page. A `SHA256SUMS.txt` file is next to it.
@@ -97,31 +112,58 @@ against a corrupt download, not against a compromised release. As with any `curl
 
    After that it opens normally. Do not turn off Gatekeeper for your whole Mac to run this app.
 
-   If you prefer not to trust a binary you did not build, build from source (next section) and read the code first.
+   If you prefer not to trust a binary you did not build, [build from source](#build-from-source) and read the code
+   first.
 
-### 3. Build from source
+### Windows: one-line installer (recommended)
 
-You need [rustup](https://rustup.rs) (stable Rust), Node.js (LTS) and [pnpm](https://pnpm.io).
+In a PowerShell window you opened yourself (not a terminal inside Claude):
+
+```powershell
+irm https://raw.githubusercontent.com/caianmeirelescm/claude-doppel/main/install.ps1 | iex
+```
+
+[install.ps1](install.ps1) downloads the installer of the latest stable release for your PC (x64 or ARM64), checks its
+SHA-256 checksum and runs it for your user, without administrator rights. It refuses to run while Doppel is open or
+while another run of it is working. `DOPPEL_VERSION` and `DOPPEL_INSTALL_DIR` work as on macOS. As with any
+`irm | iex`, **read the script first**.
+
+### Windows: download the installer
+
+Download `Doppel-for-Claude_<version>_x64-setup.exe` (or `_arm64-setup.exe`) from the
+[Releases](https://github.com/caianmeirelescm/claude-doppel/releases) page and run it. A `SHA256SUMS.txt` file is
+next to it. The installer is **not signed yet**, so SmartScreen may ask you to confirm (**More info > Run anyway**).
+
+Uninstall Doppel from **Settings > Apps**. That leaves your instances and their data; delete the instances first if you
+do not want them.
+
+### Build from source
+
+You need [rustup](https://rustup.rs) (stable Rust), Node.js (LTS) and [pnpm](https://pnpm.io). On Windows you also need
+the Visual Studio Build Tools with the C++ workload.
 
 ```bash
 git clone https://github.com/caianmeirelescm/claude-doppel.git
 cd claude-doppel
 pnpm -C app install --frozen-lockfile
 pnpm -C app sidecars                              # builds the doppel CLI and the launcher (release)
-pnpm -C app tauri build --bundles app,dmg         # builds the app and the .dmg
+pnpm -C app tauri build --bundles app,dmg         # macOS: the app and the .dmg
+pnpm -C app tauri build --bundles nsis            # Windows: the installer
 ```
 
-The result is in `target/release/bundle/macos/Doppel for Claude.app` and
-`target/release/bundle/dmg/`. Copy the app to `/Applications`. A build you made yourself is not quarantined, so
-macOS opens it without a warning. If the `.dmg` step stops with a Finder "AppleEvent timed out" error
-(the bundler asks Finder to lay out the disk image window), run the same command with `CI=true` in front of it, which
-skips that cosmetic step.
+On macOS the result is in `target/release/bundle/macos/Doppel for Claude.app` and `target/release/bundle/dmg/`. Copy the
+app to `/Applications`. A build you made yourself is not quarantined, so macOS opens it without a warning. If the `.dmg`
+step stops with a Finder "AppleEvent timed out" error (the bundler asks Finder to lay out the disk image window), run
+the same command with `CI=true` in front of it, which skips that cosmetic step. On Windows the installer is in
+`target/release/bundle/nsis/`.
 
-### 4. Install the `doppel` command in the terminal
+### The `doppel` command in the terminal
 
-Open the app, go to **Settings > Terminal command** and press **Install `doppel` command**. This creates a
-symbolic link `~/.local/bin/doppel` that points at the command line tool inside the app
-(`Doppel for Claude.app/Contents/MacOS/doppel`).
+The command line tool is installed with the app. To use it from any terminal, open the app and go to
+**Settings > Terminal command**. Run `doppel --help` to check it works.
+
+**macOS.** Press **Install `doppel` command**. This creates a symbolic link `~/.local/bin/doppel` that points at the tool
+inside the app (`Doppel for Claude.app/Contents/MacOS/doppel`).
 
 - The folder `~/.local/bin` is created if it does not exist.
 - A regular file named `doppel` there is never overwritten. A link that points somewhere else is only replaced when
@@ -135,92 +177,119 @@ symbolic link `~/.local/bin/doppel` that points at the command line tool inside 
 - The link follows the app. If you move or delete the app, install the command again.
 - Press **Remove** to take the link away. Doppel only removes a link that points at the app (or at nothing).
 
-The command line tool exists only inside the app, so this button is the only way to install it. Run `doppel --help`
-to check it works.
+**Windows.** Press **Add to PATH**, which adds the install folder to your user `PATH`. Open a new terminal afterwards.
+Remove it on the same page before you uninstall Doppel, or the (harmless) entry stays.
 
 ## First run
 
 1. **Claude Desktop must be installed.** If it is not, Doppel shows a welcome screen with a download button and
-   continues on its own when Claude appears in Applications. If it is installed somewhere unusual, choose
+   continues on its own when Claude is installed. On macOS, if Claude is somewhere unusual, choose
    **I installed it somewhere else...** and pick it.
-2. **Set up signing.** Press **Set up signing** (first-run step, also in Settings). This is what happens:
+2. **macOS only: set up signing.** Press **Set up signing** (first-run step, also in Settings). This is what happens:
    - Doppel generates a self-signed certificate named **Doppel Local Signing** on your Mac and puts it, with its
      private key, in your login keychain. The key is not exportable and never leaves the Mac. Nothing is created
      until you press the button.
    - macOS asks for your login password **once**, to trust the certificate for code signing.
    - Every instance is then signed with it.
-3. **Why:** macOS remembers each privacy permission together with the app's *code requirement*. With a stable
+
+   **Why:** macOS remembers each privacy permission together with the app's *code requirement*. With a stable
    certificate the requirement is the same after every rebuild, so permissions stay granted. An ad-hoc signature
    changes with every build, so macOS would ask again each time. Details are in [docs/signing.md](docs/signing.md).
-4. **Optional:** use an Apple Development certificate you already have (Settings > Signing > Use another
+
+   **Optional:** use an Apple Development certificate you already have (Settings > Signing > Use another
    certificate) or `doppel signing use identity:<name-or-sha1>`. Ad-hoc signing exists as a last resort and warns
-   that permissions will not persist.
+   that permissions will not persist. If macOS shows a prompt about `codesign` using the key the first time an
+   instance is built, choose **Always Allow**.
 
-If macOS shows a prompt about `codesign` using the key the first time an instance is built, choose **Always Allow**.
+On Windows there is nothing to set up: you can create instances right away.
 
-## Usage: GUI
+## Using the app
 
 ### Create an instance
 
-Press **New instance**. Give it a name (up to 40 characters; it becomes the app's name in Applications and the
-Dock), choose an icon, and press **Create instance**. A progress bar follows the build: copy, launcher, Info.plist,
-icon, signing, verification, swap, registration.
+Press **New instance**. Give it a name (up to 40 characters; it becomes the name in Applications and the Dock on macOS,
+or in the Start menu on Windows), choose an icon, and press **Create instance**. A progress bar follows the steps.
 
 - **Icon:** pick a color preset, set your own background and star colors, or use your own PNG or JPEG image. The
   preview is rendered live. Add an optional badge (one or two letters or digits) to tell similar icons apart.
-- **Check for Claude updates when opening:** on by default (set the default in Settings).
+- **Check for Claude updates when opening** (macOS): on by default (set the default in Settings).
 - **Advanced:** a separate Claude Code settings folder for this instance (`CLAUDE_CONFIG_DIR`). By default every
   instance shares `~/.claude`; this gives the instance its own Claude Code and Cowork settings.
 
+On macOS, Doppel copies the installed Claude, installs its launcher, sets the name and icon, signs the copy and verifies
+it. On Windows it creates the shortcut in the Start menu folder *Claude Instances*, with the instance's icon.
+
 ### Sign in to an instance
 
-Press **Sign in** on a card. Claude finishes a login by opening a `claude://` link, and macOS delivers that link to
-**one** Claude app only: whichever is open. So Doppel first lists the Claude apps that are running, asks you to
-confirm, quits them, and then opens only the instance you chose. Sign in with that account in the browser and
-return to the app. After that, you can open all your instances together. (`doppel login <instance>` does the same
-from a terminal.)
+Claude finishes a login that goes through the browser by opening a `claude://` link, and the system delivers that link
+to **one** Claude app only. Doppel handles this differently on each system.
 
-Quitting your main Claude app also stops the sessions running in it, including Claude Code. Save your work first.
+**macOS.** Press **Sign in** on a card. The link goes to whichever Claude app is open, so Doppel first lists the Claude
+apps that are running, asks you to confirm, quits them, and then opens only the instance you chose. Sign in with that
+account in the browser and return to the app. After that, you can open all your instances together.
+(`doppel login <instance>` does the same from a terminal.) Quitting your main Claude app also stops the sessions running
+in it, including Claude Code. Save your work first.
 
-### Privacy permissions
+**Windows.** A `claude://` link always goes to your main Claude, so sign in to an instance with a **code sent by
+e-mail**:
+
+1. Press **Sign in**, which opens the instance.
+2. In its window, type your e-mail address. Do not use **Continue with Google**: that sign-in goes to your main Claude.
+   An account you created with Google works too, with its Gmail address.
+3. Claude e-mails you a sign-in link. Open it. When the browser asks to open Claude, choose **Cancel**.
+4. On that page, choose to sign in with a code instead. Type the code it shows in the instance's window.
+
+**Paste link** on the card (or `doppel login <instance> --paste`, which reads the link from the input) hands a copied
+`claude://` link to the instance. It is a fallback that has not been verified with a real sign-in. The link is never
+logged or stored, and Doppel changes no registered link handler.
+
+### Updates (macOS)
+
+A copy does not update by itself, because Claude's built-in updater cannot replace a re-signed copy. When an instance
+with the update check on is opened and the installed Claude app is newer than the one the instance was built from, a
+dialog offers **Update**, **Not now** or **Skip this version**. Update closes the instance, rebuilds it from the
+installed Claude and opens it again. The main window shows *Update available* on outdated instances and has
+**Update all outdated**. The setting that controls the check lives outside the app bundle, so turning it off does not
+break the signature.
+
+On Windows an instance always runs the installed Claude, so there is nothing to update. An update of Claude may close
+the open instances; open them again afterwards.
+
+### Privacy permissions (macOS)
 
 The first time an instance needs Screen Recording, Accessibility, Files and Folders and so on, macOS asks, as it
 does for any app, and lists the instance by its name. Because the signature is stable, the permission survives
 rebuilds, renames and Claude updates. A Keychain prompt for "Claude Safe Storage" can appear after a rebuild;
 choose **Always Allow**.
 
-### Updates
-
-When an instance with the update check on is opened and the installed Claude app is newer than the one the instance
-was built from, a dialog offers **Update**, **Not now** or **Skip this version**. Update closes the instance,
-rebuilds it from the installed Claude and opens it again. The main window shows *Update available* on outdated
-instances and has **Update all outdated**. The setting that controls the check lives outside the app bundle, so
-turning it off does not break the signature.
-
 ### Rename, edit, delete
 
 - **Edit** changes the name, icon, badge, update check and Claude Code folder. Renaming changes only the displayed
-  name and the app's file name. The data folder, bundle id and signature identity stay the same, so your login and
-  permissions are kept. Changing the name, the icon or the Claude Code folder rebuilds the instance (the folder is
-  also written into the app), which requires it to be closed. The update check is the only setting that changes
+  name (and, on macOS, the app's file name). The data folder stays the same, so your login is kept. On macOS the
+  bundle id and signature identity stay too, so permissions are kept; changing the name, the icon or the Claude Code
+  folder rebuilds the instance, which requires it to be closed. The update check is the only setting that changes
   without a rebuild.
-- **Delete** moves the app to the Trash. Choose whether the login and data folder go to the Trash too. When you keep
-  the data, Doppel remembers the instance: open **New instance ▾ → Restore a deleted instance…** to bring it back
-  with the same bundle id and data folder, so you are still signed in and macOS keeps its privacy permissions.
-  (Creating a new instance with the same name does not reuse that data: it gets a fresh folder, such as
-  `Claude-work-2`.) **Forget** removes an entry from that list without touching its data folder, which stays on
-  disk. If the data folder is gone or not available (an unmounted volume), the entry can only be forgotten. If two
-  entries could be mistaken for each other, `doppel restore` and `doppel forget` ask for the id shown by
-  `doppel list --kept`. Delete only moves an app to the Trash when it is that instance's own: an app that was moved
-  and replaced by another one is left alone, with a warning.
-- **Import an existing copy** (Settings or the menu next to **New instance**) takes over a hand-made copy of Claude
-  (a `Claude.app` with a wrapper script and its own data folder), keeps its login and data, and rebuilds it with the
-  Doppel launcher. The same as `doppel adopt`.
+- **Repair** (Windows) makes the shortcut again, for example after it was deleted by hand. On macOS this is
+  **Rebuild**.
+- **Delete** moves the instance to the Trash (macOS) or the Recycle Bin (Windows). Choose whether the login and data
+  folder go too. On Windows a running instance must be closed first. When you keep the data, Doppel remembers the instance:
+  open **New instance ▾ → Restore a deleted instance…** to bring it back with the same data folder, so you are still
+  signed in (on macOS also with the same bundle id, so macOS keeps its privacy permissions). Creating a new instance
+  with the same name does not reuse that data: it gets a fresh folder, such as `Claude-work-2` on macOS. **Forget** removes an
+  entry from that list without touching its data folder, which stays on disk. If the data folder is gone or not
+  available (an unmounted volume), the entry can only be forgotten. If two entries could be mistaken for each other,
+  `doppel restore` and `doppel forget` ask for the id shown by `doppel list --kept`. Delete only removes an instance
+  that is Doppel's own: an app or shortcut that was replaced by another one is left alone, with a warning.
+- **Import an existing copy** (macOS; Settings or the menu next to **New instance**) takes over a hand-made copy of
+  Claude (a `Claude.app` with a wrapper script and its own data folder), keeps its login and data, and rebuilds it
+  with the Doppel launcher. The same as `doppel adopt`.
 
-## Usage: CLI
+## Command line
 
-Everything the GUI does is also available as `doppel` (see [Install](#4-install-the-doppel-command-in-the-terminal)).
-An *instance* argument is an id, a slug or a name.
+Everything the GUI does is also available as `doppel` (see
+[The `doppel` command in the terminal](#the-doppel-command-in-the-terminal)). An *instance* argument is an id, a slug or
+a name. On Windows, run commands that change something in a terminal you opened yourself: they refuse to run in a
+terminal inside Claude, because Windows redirects its AppData.
 
 ```text
 Usage: doppel [OPTIONS] <COMMAND>
@@ -231,9 +300,9 @@ Commands:
   edit      Change an instance (name, icon, update check, Claude config directory)
   rebuild   Rebuild instances from the installed Claude app (after Claude updates)
   delete    Delete an instance: its app and, unless kept, its data
+  adopt     Import a hand-made copy of Claude as an instance and rebuild it with the launcher
   restore   Bring back an instance that was deleted with its login and data kept (see `list --kept`)
   forget    Drop the record of a deleted instance whose data was kept (the data stays on disk)
-  adopt     Import a hand-made copy of Claude as an instance and rebuild it with the launcher
   open      Open an instance
   quit      Quit an instance
   login     Sign in to an instance: quit the other Claude apps, then open only this one
@@ -248,17 +317,18 @@ Commands:
 | `doppel list --kept [--json]`                          | Lists deleted instances whose login and data were kept and that `doppel restore` can bring back.     |
 | `doppel create --name <NAME> [icon] [options]`         | Creates and builds an instance.                                                                      |
 | `doppel edit <INSTANCE> [options]`                     | Renames or re-icons an instance, toggles its update check, sets its Claude Code folder.              |
-| `doppel rebuild <INSTANCE> \| --all \| --outdated`     | Rebuilds from the installed Claude. `--launch` waits for it to quit, rebuilds and reopens it.        |
-| `doppel delete <INSTANCE> [--keep-data] [-y]`          | Moves the app (and unless `--keep-data`, the data) to the Trash. Asks first unless `-y`.             |
-| `doppel restore <DELETED> [--name <NAME>]`             | Brings back a deleted instance (id, slug or name; use the id when the name is ambiguous) with the same bundle id and data folder, and builds it. `--name` picks another name if the old one is taken. |
+| `doppel rebuild <INSTANCE> \| --all \| --outdated`     | macOS: rebuilds from the installed Claude; `--launch` waits for it to quit, rebuilds and reopens it. Windows: repairs the shortcut. |
+| `doppel delete <INSTANCE> [--keep-data] [-y]`          | Moves the instance (and unless `--keep-data`, the data) to the Trash or Recycle Bin. Asks first unless `-y`. |
+| `doppel restore <DELETED> [--name <NAME>]`             | Brings back a deleted instance (id, slug or name; use the id when the name is ambiguous) with the same data folder, and builds it. `--name` picks another name if the old one is taken. |
 | `doppel forget <DELETED>`                              | Drops the record of a deleted instance. The data folder is not touched and stays on disk.            |
-| `doppel adopt <APP> [--name <NAME>]`                   | Imports a hand-made copy of Claude and rebuilds it with the launcher.                                |
+| `doppel adopt <APP> [--name <NAME>]`                   | macOS: imports a hand-made copy of Claude and rebuilds it with the launcher.                         |
 | `doppel open <INSTANCE>` / `doppel quit <INSTANCE>`    | Opens or quits an instance.                                                                          |
-| `doppel login <INSTANCE> [-y]`                         | Quits the other Claude apps and opens only this instance, for the `claude://` sign-in.               |
-| `doppel doctor [--json]`                               | Checks instances, signatures, the signing identity and the Chrome native messaging host.             |
-| `doppel signing status [--json]`                       | Shows the state of the signing certificate.                                                          |
-| `doppel signing setup [-y] [--renew]`                  | Creates "Doppel Local Signing" (or repairs its trust). `--renew` replaces an expiring certificate.   |
-| `doppel signing use <doppel-local\|adhoc\|identity:X>` | Chooses the identity. Same as `doppel settings set signing`.                                         |
+| `doppel login <INSTANCE> [-y]`                         | macOS: quits the other Claude apps and opens only this instance, for the `claude://` sign-in. Windows: opens the instance. |
+| `doppel login <INSTANCE> --paste`                      | Windows: reads a `claude://` sign-in link from the input and hands it to the instance.               |
+| `doppel doctor [--json]`                               | Checks instances, the Chrome native messaging host and known conflicts (on macOS also signatures and the signing identity). |
+| `doppel signing status [--json]`                       | macOS: shows the state of the signing certificate.                                                   |
+| `doppel signing setup [-y] [--renew]`                  | macOS: creates "Doppel Local Signing" (or repairs its trust). `--renew` replaces an expiring certificate. |
+| `doppel signing use <doppel-local\|adhoc\|identity:X>` | macOS: chooses the identity. Same as `doppel settings set signing`.                                  |
 | `doppel settings get [--json]`                         | Shows the settings.                                                                                  |
 | `doppel settings set <KEY> <VALUE>`                    | Keys: `base-app-path` (a path or `auto`), `signing`, `max-instances` (1 to 10), `default-update-check` (`on`/`off`). |
 
@@ -270,24 +340,24 @@ Icon options of `create` and `edit` (they cannot be mixed): `--preset <ID>` (`wh
 `--no-update-check` (`create`) or `--update-check on|off` (`edit`), `--claude-config-dir <DIR>` (and
 `--no-claude-config-dir` on `edit`), and `--launch` on `create`.
 
-Global options, accepted by every command: `--apps-dir <DIR>` (where instance apps go; default `/Applications`, or `~/Applications` when you cannot write
-to `/Applications`, the same rule as the installer, so the app and the CLI agree),
-`--data-root <DIR>`, `--launcher <FILE>`, `--no-register` and `--no-amfi-smoke`. They exist for tests and power
-users. `doppel <command> --help` documents each command.
+Global options, accepted by every command: `--apps-dir <DIR>` (where instances go; on macOS `/Applications`, or
+`~/Applications` when you cannot write to `/Applications`, the same rule as the installer, so the app and the CLI agree;
+on Windows a Start menu folder), `--data-root <DIR>`, `--launcher <FILE>`, and on macOS `--no-register` and
+`--no-amfi-smoke`. They exist for tests and power users. `doppel <command> --help` documents each command.
 
 Examples:
 
 ```bash
-doppel signing setup                                  # once: create the local certificate
+doppel signing setup                                  # macOS, once: create the local certificate
 doppel create --name Work --preset blue-white --badge W
 doppel create --name Personal --bg '#2d6a4f' --star '#ffffff' --no-update-check
 doppel list
-doppel login Personal                                 # quits other Claude apps, opens Personal to sign in
-doppel edit Work --name "Work (Acme)"                 # keeps login and permissions
-doppel rebuild --outdated                             # after Claude updated
+doppel login Personal                                 # macOS: quits other Claude apps, opens Personal to sign in
+doppel edit Work --name "Work (Acme)"                 # keeps the login
+doppel rebuild --outdated                             # macOS: after Claude updated
 doppel delete Personal --keep-data -y
 doppel list --kept                                    # deleted instances that can come back
-doppel restore Personal                               # same login, same permissions
+doppel restore Personal                               # same login
 doppel doctor --json
 ```
 
@@ -295,53 +365,16 @@ Exit codes: `0` success, `1` failure (including `doctor` finding failed checks, 
 `rebuild --all` with failures), `2` invalid command line, `3` the official Claude app is not installed (`create`,
 `rebuild`, `adopt`). `DOPPEL_HOME` moves the Doppel store folder.
 
-## Windows
-
-On Windows an instance is a **shortcut** that starts the installed Claude with a data folder of its own. Nothing is
-copied, signed or rebuilt, so every instance always runs the Claude version you have installed.
-
-You need **Windows 11** (x64 or ARM64) and Claude Desktop installed from
-[claude.ai/download](https://claude.ai/download) or the Microsoft Store. The older installation of Claude that is not a
-Windows package is detected but not supported. In a PowerShell window you opened yourself (not inside Claude):
-
-```powershell
-irm https://raw.githubusercontent.com/caianmeirelescm/claude-doppel/main/install.ps1 | iex
-```
-
-[install.ps1](install.ps1) downloads the installer of the latest stable release, checks its SHA-256 checksum and runs it
-for your user, without administrator rights. It refuses to run while Doppel is open. `DOPPEL_VERSION` and
-`DOPPEL_INSTALL_DIR` work as on macOS. **Read the script first.** You can also download the `-setup.exe` from the
-[Releases](https://github.com/caianmeirelescm/claude-doppel/releases) page. The installer is **not signed yet**, so
-SmartScreen may ask you to confirm (**More info > Run anyway**). To build from source, use
-`pnpm -C app sidecars` and `pnpm -C app tauri build --bundles nsis`.
-
-What differs from macOS:
-
-- **Where things are.** Shortcuts: Start menu, folder *Claude Instances*. Data:
-  `%LOCALAPPDATA%\Claude-Data\Doppel-<slug>`. Uninstalling Doppel leaves the instances and their data; delete the
-  instances first if you do not want them.
-- **Sign in.** Press **Sign in**, which opens the instance, and sign in with the **code sent by e-mail**. A sign-in that
-  ends in the browser (Google, for example) returns a `claude://` link, and Windows gives it to your main Claude: copy
-  that link instead of opening it, and use **Paste link** (or `doppel login <instance> --paste`, which reads it from the
-  input). Doppel changes no registered link handler.
-- **Taskbar.** Each instance has its own button. The small `doppel-launcher.exe` stays running with it for that.
-- **Terminal.** **Settings > Terminal command > Add to PATH** adds the install folder to your user `PATH`. Remove it
-  there before you uninstall, or the (harmless) entry stays.
-- There is no signing, update check, **Rebuild** (it is **Repair**, which makes the shortcut again) or import. Delete
-  uses the Recycle Bin.
-
-Known limitations on Windows: an update of Claude may close the open instances; Doppel does not reopen them.
-Commands that change something refuse to run in a terminal inside Claude, because Windows redirects its AppData.
-**Not verified:** Cowork in an instance (it may not run in several at the same time), Claude in Chrome with several
-instances, and physical x64 PCs (developed on ARM64; x64 is covered by the CI). What was checked is recorded in
-[docs/spikes/m7-windows.md](docs/spikes/m7-windows.md).
-
 ## How it works
 
-This section describes macOS; for Windows see [Windows](#windows) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+More detail, with diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The interface rules and tokens are in
+[docs/DESIGN.md](docs/DESIGN.md).
+
+### On macOS
 
 - **A copy per account.** An instance is a copy of the installed `Claude.app` with its own bundle identifier
-  (`com.anthropic.claudefordesktop.doppel.<slug>`), display name and icon, placed in `/Applications` (or `~/Applications` if you cannot write to `/Applications`).
+  (`com.anthropic.claudefordesktop.doppel.<slug>`), display name and icon, placed in `/Applications` (or
+  `~/Applications` if you cannot write to `/Applications`).
 - **`--user-data-dir`.** Electron keeps all its data in one folder. The instance starts Claude with
   `--user-data-dir=~/Library/Application Support/Claude-<slug>`, so each account has its own login, chats and
   settings. The folder name and bundle id never change after creation, even if you rename the instance.
@@ -367,10 +400,36 @@ This section describes macOS; for Windows see [Windows](#windows) and [docs/ARCH
 - **Configuration lives outside the bundle.** Names, icons and the update-check toggle are in
   `~/Library/Application Support/Doppel/instances.json`, so changing a toggle never invalidates a signature.
 
-More detail, with diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The interface rules and tokens are in
-[docs/DESIGN.md](docs/DESIGN.md).
+### On Windows
+
+- **A shortcut per account.** Claude is a Windows package, which cannot be copied. An instance is a shortcut in the
+  Start menu folder *Claude Instances* that runs the small `doppel-launcher.exe` with the instance's id. The launcher
+  starts the installed Claude through its app execution alias, which stays the same across Claude updates.
+- **`--user-data-dir`.** The launcher always passes `--user-data-dir=%LOCALAPPDATA%\Claude-Data\Doppel-<slug>`. That is
+  the kind of folder Windows leaves in place for the Claude package (other AppData writes are redirected into the
+  package and would be lost if Claude were uninstalled), and the one the Cowork service can address.
+- **Taskbar.** Claude gives all its windows the same taskbar identity. The launcher stays running next to each
+  instance and gives its windows the instance's own identity and icon, so each instance has its own taskbar button
+  and can be pinned. It exits with the instance.
+- **Running, quitting, deleting.** An instance is running while Claude holds the `lockfile` in its data folder. Quit
+  uses the Windows Restart Manager on that instance's processes only. Delete refuses a running instance and only
+  uses the Recycle Bin.
+- **Nothing else changes.** Instances write nothing to the registry, Doppel never touches Claude's own folders, and it
+  never changes the handler of `claude://` links.
+
+What was checked on Windows, and how, is recorded in [docs/spikes/m7-windows.md](docs/spikes/m7-windows.md).
 
 ## Known limitations
+
+### Both systems
+
+- **Claude Code and Cowork share `~/.claude` by default.** Only the login is isolated unless you set a separate
+  folder per instance.
+- **Claude in Chrome** registers one native messaging host, and it points at the last Claude app that was opened. On
+  macOS, `doppel doctor` shows which instance it points to. With several instances on Windows this is not verified.
+- **Instances are limited to 10.** The limit is adjustable from 1 to 10.
+
+### macOS
 
 - **Instances cannot link this computer to a Claude session**, so **local folders cannot be attached** to Cowork
   and new-experience sessions in an instance (Claude shows *"This session couldn't be linked to a computer"*). To
@@ -385,19 +444,26 @@ More detail, with diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The in
   been tested.
 - **Logs are shared.** Every instance writes to `~/Library/Logs/Claude`, because Claude only moves its data folder.
   Keep that in mind when you read or send logs.
-- **Claude in Chrome** registers one native messaging host, and it points at the last Claude app that was opened.
-  `doppel doctor` shows which instance it points to.
 - **A Keychain prompt may appear** ("Claude Safe Storage" is shared). Choose **Always Allow**.
-- **Copies do not update by themselves.** The built-in updater of Claude cannot replace a re-signed copy, so after
-  Claude updates, rebuild your instances (the update dialog or **Update all outdated**).
-- **Claude Code and Cowork share `~/.claude` by default.** Only the login is isolated unless you set a separate
-  folder per instance.
+- **Copies do not update by themselves.** After Claude updates, rebuild your instances (the update dialog or
+  **Update all outdated**).
 - **The `claude://` sign-in** goes to one app at a time (see [Sign in](#sign-in-to-an-instance)).
-- **Instances are limited to 10.** The limit is adjustable from 1 to 10.
 - The real trust prompt of the local certificate (the step that asks for your password)
   has been exercised on temporary keychains but not yet on many machines. Please report what you see.
 
+### Windows
+
+- **An update of Claude may close the open instances.** Doppel does not reopen them.
+- **Continue with Google does not sign in an instance.** The browser returns it to your main Claude. Use the code by
+  e-mail (see [Sign in](#sign-in-to-an-instance)).
+- **Commands that change something refuse to run in a terminal inside Claude**, because Windows redirects its AppData.
+- **The installer is not signed yet**, so SmartScreen may ask you to confirm it.
+- **Not verified:** Cowork in an instance (it may not run in several at the same time), Claude in Chrome with several
+  instances, and physical x64 PCs (developed on ARM64; x64 is covered by the CI).
+
 ## Troubleshooting
+
+### macOS
 
 | Symptom                                               | What to do                                                                                                                                                                                  |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -408,10 +474,22 @@ More detail, with diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The in
 | An instance will not open after Claude updated        | Run `doppel doctor`. Then `doppel rebuild <instance>` (or **Update** in the app).                                                                                                           |
 | "Doppel Local Signing" is untrusted or missing        | Settings > Signing > **Set up signing**, or `doppel signing setup`. macOS asks for your password once.                                                                                      |
 | The certificate is expiring                           | `doppel signing setup --renew`. A new certificate has a new identity, so macOS asks again for the privacy permissions of your instances.                                                   |
-| macOS says the Doppel app is from an unidentified developer | The release is not notarized yet. Use the one-line installer, or go to **System Settings > Privacy & Security > Open Anyway**, or run `xattr -dr com.apple.quarantine "/Applications/Doppel for Claude.app"`.                                                    |
-| `doppel: command not found`                           | Install the command from Settings > Terminal command and add `~/.local/bin` to your `PATH` (see [Install](#4-install-the-doppel-command-in-the-terminal)).                                   |
+| macOS says the Doppel app is from an unidentified developer | The release is not notarized yet. Use the one-line installer, or go to **System Settings > Privacy & Security > Open Anyway**, or run `xattr -dr com.apple.quarantine "/Applications/Doppel for Claude.app"`. |
+| `doppel: command not found`                           | Install the command from Settings > Terminal command and add `~/.local/bin` to your `PATH` (see [The `doppel` command](#the-doppel-command-in-the-terminal)).                              |
 | `Claude Desktop is not installed` (exit code 3)       | Install it from [claude.ai/download](https://claude.ai/download), or set its location: `doppel settings set base-app-path /path/to/Claude.app`.                                            |
 | A Keychain prompt appears                             | Choose **Always Allow** so it is not repeated.                                                                                                                                              |
+
+### Windows
+
+| Symptom                                               | What to do                                                                                                                                       |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| SmartScreen blocks the installer                      | The installer is not signed yet. Choose **More info > Run anyway**, or use the one-line installer, which checks the checksum.                  |
+| The sign-in went to your main Claude                  | Check which account your main Claude is in. Then sign in to the instance with the code by e-mail, not with Google (see [Sign in](#sign-in-to-an-instance)). |
+| A `doppel` command refuses to run                     | You are in a terminal inside Claude. Open PowerShell or Windows Terminal yourself and run it there.                                              |
+| The shortcut is missing or does not open the instance | **Repair** the instance (or `doppel rebuild <instance>`).                                                                                       |
+| The instances closed after Claude updated             | Open them again; their data is kept.                                                                                                             |
+| `doppel` is not recognized                            | Settings > Terminal command > **Add to PATH**, then open a new terminal.                                                                         |
+| `Claude Desktop is not installed` (exit code 3)       | Install it from [claude.ai/download](https://claude.ai/download) or the Microsoft Store.                                                        |
 
 ## Roadmap
 

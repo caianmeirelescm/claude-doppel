@@ -227,9 +227,9 @@ const base = {
     working: "Opening…",
     failed: "Could not start the sign-in.",
     pasteIntro: (name: string) =>
-      `Open ${name} and sign in with the code sent to your e-mail, inside its own window.`,
+      `Open ${name} and type your e-mail address in its window. Do not use "Continue with Google": that sign-in goes to the main Claude app.`,
     pasteWhy:
-      "If you sign in with Google, your browser hands the account to the main Claude app instead. Do not accept that: copy the claude:// link the browser offers and paste it here.",
+      "Claude e-mails you a link. Open it, and when the browser asks to open Claude, choose Cancel. Then choose to sign in with a code on that page and type the code in the instance. Pasting a claude:// link here is a fallback that has not been verified.",
     pasteLabel: "Sign-in link",
     pastePlaceholder: "claude://…",
     pasteHint:

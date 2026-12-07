@@ -5,6 +5,16 @@ project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Changed
+
+- README reorganized by system: a macOS and Windows comparison, and requirements, installation, sign-in,
+  limitations and troubleshooting for each one.
+
+### Fixed
+
+- Windows sign-in instructions, in the app and the README: sign in to an instance with a code sent by e-mail.
+  **Continue with Google** goes to the main Claude app, and pasting a link has not been verified with a real sign-in.
+
 ## [0.2.0] — 2026-12-07
 
 ### Added
