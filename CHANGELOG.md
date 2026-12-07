@@ -5,6 +5,8 @@ project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-07
+
 ### Added
 
 - **Windows 11 (x64 and ARM64).** Instances are Start menu shortcuts that start the installed Claude with a data folder
