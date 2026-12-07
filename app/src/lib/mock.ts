@@ -10,6 +10,7 @@
 //   no-signing       like the default, but the "Doppel Local Signing" certificate does not exist yet
 //   untrusted        the certificate exists but macOS does not trust it for code signing yet
 //   expiring         the certificate expires in a few weeks
+//   official-running like the default, with the official Claude app running
 
 import type {
   ApiError,
@@ -51,7 +52,8 @@ export type Scenario =
   | "limit"
   | "no-signing"
   | "untrusted"
-  | "expiring";
+  | "expiring"
+  | "official-running";
 
 export type PickKind = "image" | "claude-app" | "copy" | "folder";
 
@@ -63,6 +65,7 @@ const SCENARIOS: readonly Scenario[] = [
   "no-signing",
   "untrusted",
   "expiring",
+  "official-running",
 ];
 
 const INSTALLED_VERSION = "1.4.2";
@@ -248,6 +251,8 @@ class MockBackend {
   readonly control: MockControl;
   private listeners = new Map<string, Set<Listener>>();
   private claude: { path: string; version: string } | null = null;
+  /** Whether the official app runs (it is not an instance: `open_official_app` is all Doppel does to it). */
+  private officialRunning = false;
   private baseError: string | null = null;
   private windows = onWindows;
   private instances: InstanceView[] = [];
@@ -299,6 +304,7 @@ class MockBackend {
     this.control.cliOnPath = true;
     this.control.cliAvailable = true;
     this.baseError = null;
+    this.officialRunning = scenario === "official-running";
     this.claude =
       scenario === "claude-missing"
         ? null
@@ -479,6 +485,16 @@ class MockBackend {
         return this.status();
       case "list_instances":
         return this.list();
+      case "open_official_app":
+        if (!this.claude)
+          throw err("claude_missing", "Claude Desktop is not installed.");
+        this.officialRunning = true;
+        return undefined;
+      case "official_icon":
+        if (!this.claude)
+          throw err("claude_missing", "Claude Desktop is not installed.");
+        // The stand-in sparkle in its default colors: what the installed app's own icon looks like here.
+        return drawIcon({ type: "preset", bg: "#FAF9F5", star: "#D97757" });
       case "create_instance":
         return this.create(args.req as CreateInstanceRequest);
       case "edit_instance":
@@ -681,8 +697,21 @@ class MockBackend {
     return {
       base_version: this.claude?.version ?? null,
       max_instances: this.settings.max_instances,
+      official: this.claude
+        ? {
+            name: "Claude",
+            path: this.claude.path,
+            version: this.claude.version,
+            running: this.officialRunning,
+          }
+        : null,
       instances: this.instances.map((i) => ({ ...i })),
     };
+  }
+
+  /** Test/demo control: the official app was opened or quit outside Doppel. */
+  setOfficialRunning(running: boolean): void {
+    this.officialRunning = running;
   }
 
   /** Test/demo control: an app was opened or quit outside Doppel. */

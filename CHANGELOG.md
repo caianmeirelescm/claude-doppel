@@ -5,6 +5,13 @@ project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+
+- The official Claude app comes first in the grid as a read-only card marked **Official app**, with its icon, version
+  and running state, on macOS and Windows. Its only action is **Open**, which starts it on its own profile (no data
+  folder, no arguments). It is never changed, does not count toward the instance limit, and `doppel list` still lists
+  only instances.
+
 ### Changed
 
 - README reorganized by system: a macOS and Windows comparison, and requirements, installation, sign-in,

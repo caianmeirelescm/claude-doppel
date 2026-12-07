@@ -332,3 +332,21 @@ fn a_test_backend_stays_below_its_root() {
     work.data_dir = std::env::temp_dir().join(r"doppel-elsewhere\a\b");
     assert!(env.build(&work).is_err());
 }
+
+#[test]
+fn a_test_backend_opens_only_the_fake_package_as_the_official_app() {
+    let env = env();
+    let base = env.platform.discover_base().unwrap();
+    // The fake package has no Claude.exe: the attempt fails on that file, inside the test folder, and nothing else
+    // (no alias, no activation) is tried.
+    let error = env.platform.launch_official(&base).unwrap_err().to_string();
+    let exe = env
+        .root
+        .join(r"WindowsApps\Claude_1.2.3.0_x64__pzs8sxrjxfjjc\app\Claude.exe");
+    assert!(error.contains(&exe.display().to_string()), "{error}");
+    fs::remove_dir_all(env.root.join("WindowsApps")).unwrap();
+    assert!(matches!(
+        env.platform.launch_official(&base),
+        Err(Error::BaseAppNotFound)
+    ));
+}

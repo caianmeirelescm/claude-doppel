@@ -88,6 +88,22 @@ pub async fn list_instances(state: State<'_, AppState>) -> ApiResult<InstanceLis
     with_context(state.inner(), service::list_instances).await
 }
 
+/// Opens the official Claude app on its own profile, or brings it to the front. Nothing about it is changed.
+#[tauri::command]
+pub async fn open_official_app(state: State<'_, AppState>) -> ApiResult<()> {
+    with_context(state.inner(), service::open_official).await
+}
+
+/// The icon of the official Claude app as it is: a PNG, base64 without the `data:` prefix.
+#[tauri::command]
+pub async fn official_icon(state: State<'_, AppState>) -> ApiResult<String> {
+    let inner = state.inner().clone();
+    with_context(state.inner(), move |ctx| {
+        service::official_icon(ctx, inner.base_icons())
+    })
+    .await
+}
+
 /// Creates and builds an instance (events: `build-progress`, `build-finished` / `build-failed`).
 #[tauri::command]
 pub async fn create_instance(

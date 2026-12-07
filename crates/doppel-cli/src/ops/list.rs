@@ -109,7 +109,12 @@ pub fn status_of(
 
 /// Lists every instance with its status.
 pub fn list(ctx: &Context) -> Result<ListReport> {
-    let base_version = ctx.require_base().ok().map(|base| base.version);
+    list_against(ctx, ctx.require_base().ok().map(|base| base.version))
+}
+
+/// Like [`list`], with the version of the installed Claude already known (`None`: not installed), for a caller
+/// that looked for the app itself.
+pub fn list_against(ctx: &Context, base_version: Option<Version>) -> Result<ListReport> {
     let entries = ctx
         .store
         .list()?

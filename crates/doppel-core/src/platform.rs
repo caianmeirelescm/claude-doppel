@@ -519,6 +519,15 @@ pub trait Platform: Send + Sync {
         self.quit(&official_stub(base), QuitMode::Ask)
     }
 
+    /// Opens the official Claude app the way the user would, on its own profile: no data folder, no arguments,
+    /// nothing written. When it is already running, the system brings it to the front instead. The default says
+    /// the backend cannot do it.
+    fn launch_official(&self, _base: &BaseApp) -> Result<()> {
+        Err(crate::Error::Unsupported(
+            "opening the official Claude app".to_owned(),
+        ))
+    }
+
     /// How signing in to an instance works here.
     fn login_mode(&self) -> LoginMode {
         LoginMode::QuitOthers
@@ -736,6 +745,11 @@ mod tests {
         assert!(platform.is_official_running(&base).unwrap());
         assert!(platform.quit_official(&base).is_ok());
         assert!(!platform.is_running(&instance("X.app".into())).unwrap());
+        // Opening it is never an instance launch in disguise: a backend says how, or refuses.
+        assert!(matches!(
+            platform.launch_official(&base),
+            Err(crate::Error::Unsupported(_))
+        ));
     }
 
     #[test]

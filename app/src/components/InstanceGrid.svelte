@@ -3,6 +3,7 @@
   import { strings } from "../lib/strings";
   import Icon from "./Icon.svelte";
   import InstanceCard from "./InstanceCard.svelte";
+  import OfficialCard from "./OfficialCard.svelte";
   import ProgressBar from "./ProgressBar.svelte";
   import SigningSetup from "./SigningSetup.svelte";
 
@@ -63,7 +64,12 @@
   {/if}
 
   {#if store.instances.length === 0}
-    <div class="empty">
+    {#if store.official}
+      <ul class="grid">
+        <li><OfficialCard official={store.official} /></li>
+      </ul>
+    {/if}
+    <div class="empty" class:after-official={store.official !== null}>
       <img src="/doppel.png" alt="" width="88" height="88" />
       <h2>{t.emptyTitle}</h2>
       <p class="muted">{t.emptyBody}</p>
@@ -105,6 +111,9 @@
     </div>
   {:else}
     <ul class="grid">
+      {#if store.official}
+        <li><OfficialCard official={store.official} /></li>
+      {/if}
       {#each store.instances as instance (instance.id)}
         <li><InstanceCard {instance} /></li>
       {/each}
@@ -198,6 +207,9 @@
     gap: 10px;
     max-width: 440px;
     margin: 56px auto 0;
+  }
+  .empty.after-official {
+    margin-top: 28px;
   }
   .empty img {
     border-radius: 22%;

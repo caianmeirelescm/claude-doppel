@@ -38,6 +38,8 @@ nunca modifica esse app original.
   letras.
 - Exclua com ou sem o login e os dados, e restaure uma instância cujos dados você manteve.
 - Um login guiado para cada instância (veja [Entrar em uma instância](#entrar-em-uma-instância)).
+- O seu Claude principal aparece primeiro no grid, num card somente leitura marcado **Official app** (veja
+  [O app oficial do Claude](#o-app-oficial-do-claude)).
 - `doppel doctor` verifica as suas instâncias e alguns conflitos conhecidos.
 - Roda no macOS e no Windows 11. O Linux está no [roadmap](#roadmap).
 
@@ -215,6 +217,18 @@ No Windows não há nada para configurar: você já pode criar instâncias.
 
 ## Uso do app
 
+### O app oficial do Claude
+
+O Claude que você instalou aparece primeiro no grid, marcado **Official app**, com o ícone, a versão e se está aberto.
+Ele está ali para você ver todos os seus apps do Claude num só lugar e abrir o principal. A única ação é **Open**: ela
+abre o Claude na própria conta e nos próprios dados, como o Dock ou o menu Iniciar abririam (no macOS, `open -a` sem
+argumentos; no Windows, o alias de execução do app, ou a ativação do pacote quando o alias está desligado). Se o
+Claude já estiver aberto, ele vem para a frente.
+
+O Doppel nunca edita, reconstrói, repara, assina, exclui ou troca o ícone do app oficial, nunca faz login nele e nunca
+lhe passa uma pasta de dados. Ele não é uma instância: não conta para o limite de 10 instâncias e o `doppel list` não o
+mostra (a versão dele aparece na coluna `BASE`). Quando o Claude não está instalado, aparece a tela de boas-vindas.
+
 ### Criar uma instância
 
 Clique em **New instance**. Dê um nome (até 40 caracteres; ele vira o nome em Aplicativos e no Dock, no macOS, ou no
@@ -326,7 +340,7 @@ Commands:
 
 | Comando | O que faz |
 | ------- | --------- |
-| `doppel list [--json]` | Lista as instâncias com versão e status. `--json` é um formato estável para scripts. |
+| `doppel list [--json]` | Lista as instâncias com versão e status. `--json` é um formato estável para scripts. O app oficial não é uma instância e não aparece. |
 | `doppel list --kept [--json]` | Lista as instâncias excluídas cujo login e dados foram mantidos e que o `doppel restore` pode trazer de volta. |
 | `doppel create --name <NAME> [icon] [options]` | Cria e faz o build de uma instância. |
 | `doppel edit <INSTANCE> [options]` | Renomeia ou troca o ícone de uma instância, liga ou desliga a verificação de atualização e define a pasta do Claude Code dela. |

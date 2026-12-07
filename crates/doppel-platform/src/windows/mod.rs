@@ -623,6 +623,16 @@ impl Platform for WindowsPlatform {
         LoginMode::PasteLink
     }
 
+    fn launch_official(&self, _base: &BaseApp) -> Result<()> {
+        let package = self.package()?;
+        if self.test_root.is_some() {
+            // Tests never reach the installed Claude: only the fake package below the test folder.
+            let exe = package.exe();
+            return launch::run(&exe, &Start::official()).map_err(|e| Error::io(&exe, e));
+        }
+        launch::official(&self.roots.local, &package)
+    }
+
     fn launch(&self, instance: &Instance) -> Result<()> {
         let args = [INSTANCE_FLAG.to_owned(), instance.id.to_string()];
         launch::launcher(&self.installed_launcher(), &args)

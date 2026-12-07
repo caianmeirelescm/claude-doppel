@@ -104,6 +104,10 @@ strip. The toolbar scrolls with the content and fades the content out under it (
 - Focus is always visible (3 px accent ring). Icon-only buttons have an `aria-label` and a tooltip. The grid's
   "New instance" tile is a pointer shortcut for the toolbar button and is hidden from assistive technology so the
   action is not announced twice.
+- The official Claude app's card (`OfficialCard.svelte`) is the same opaque card as an instance, first in the grid.
+  It is told apart by an **outlined** "Official app" tag (`--text-2` text and a `--text-3` rim on `--surface`), so it
+  never reads as a status, which are filled chips; its only action is a plain **Open** button. In Windows contrast
+  themes (`forced-colors`) the outline stays, and the filled "Running" chip gets a `CanvasText` border.
 - Measured contrast (`PUPPETEER_DIR=... node scripts/contrast.mjs`, rendered pixels in the browser fallback):
   sidebar labels 11.2:1 selected and 13.7:1 unselected in light, 9.7:1 and 13.3:1 in dark; toolbar "Update all
   outdated" 16.3:1 light and 12.3:1 dark; the prominent "New instance" 5.0:1 light and 4.8:1 dark. Over the real

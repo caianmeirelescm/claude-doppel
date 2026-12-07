@@ -110,6 +110,12 @@ export const getStatus = () => call<AppStatus>("get_status");
 
 export const listInstances = () => call<InstanceList>("list_instances");
 
+/** Opens the official Claude app on its own profile (or brings it to the front). Nothing about it is changed. */
+export const openOfficialApp = () => call<void>("open_official_app");
+
+/** The icon of the official Claude app as it is: a 256 px PNG, base64 without the `data:` prefix. */
+export const officialIcon = () => call<string>("official_icon");
+
 /** Builds a new instance. Rejects with `busy` while another build runs. */
 export const createInstance = (req: CreateInstanceRequest) =>
   call<BuildResult>("create_instance", { req });

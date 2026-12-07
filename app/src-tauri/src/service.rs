@@ -16,8 +16,8 @@ use doppel_cli::ops::{
 };
 use doppel_cli::{CliError, Context};
 use doppel_core::{
-    BuildStep, ColorPair, DEFAULT_MAX_INSTANCES, IconKind, IconSpec, Instance, InstanceStrategy,
-    LocalSigningStatus, Settings, SigningChoice, Version,
+    BaseApp, BuildStep, ColorPair, DEFAULT_MAX_INSTANCES, IconKind, IconSpec, Instance,
+    InstanceStrategy, LocalSigningStatus, OFFICIAL_APP_NAME, Settings, SigningChoice, Version,
 };
 use doppel_icons::{IconStyle, RgbaImage};
 
@@ -27,8 +27,8 @@ use crate::state::BaseIconCache;
 use crate::types::{
     AppStatus, BaseInfo, BuildResult, ConfigDirChange, CreateInstanceRequest, DeleteResult,
     DoctorReport, EditInstanceRequest, InstanceList, InstanceRef, InstanceView, KeptProfileView,
-    LoginPlan, LoginResult, PresetInfo, QuitItem, RebuildItem, RebuildSummary, SettingsView,
-    SetupSigningResult, SigningIdentity, SigningStatus,
+    LoginPlan, LoginResult, OfficialApp, PresetInfo, QuitItem, RebuildItem, RebuildSummary,
+    SettingsView, SetupSigningResult, SigningIdentity, SigningStatus,
 };
 
 /// Size of the live icon preview, in pixels.
@@ -173,9 +173,11 @@ fn running(ctx: &Context, id: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// The instances with their status and whether they are running.
+/// The instances with their status and whether they are running, plus the official app when it is installed.
 pub fn list_instances(ctx: &Context) -> ApiResult<InstanceList> {
-    let report = list::list(ctx)?;
+    // Looked for once: on macOS that runs Spotlight, and the list is refreshed every few seconds.
+    let base = ctx.require_base().ok();
+    let report = list::list_against(ctx, base.as_ref().map(|b| b.version.clone()))?;
     let max_instances = ctx.settings()?.effective_max_instances();
     let instances = report
         .entries
@@ -188,8 +190,26 @@ pub fn list_instances(ctx: &Context) -> ApiResult<InstanceList> {
     Ok(InstanceList {
         base_version: report.base_version.map(|v| v.to_string()),
         max_instances,
+        official: base.map(|base| official_app(ctx, base)),
         instances,
     })
+}
+
+/// The official app for the list.
+fn official_app(ctx: &Context, base: BaseApp) -> OfficialApp {
+    OfficialApp {
+        name: OFFICIAL_APP_NAME.to_owned(),
+        running: ctx.platform().is_official_running(&base).unwrap_or(false),
+        version: base.version.to_string(),
+        path: base.path,
+    }
+}
+
+/// Opens the official Claude app on its own profile, or brings it to the front. Nothing about it is changed.
+pub fn open_official(ctx: &Context) -> ApiResult<()> {
+    let base = ctx.require_base()?;
+    ctx.launch_official(&base)?;
+    Ok(())
 }
 
 fn instance_view(ctx: &Context, id: &str) -> ApiResult<InstanceView> {
@@ -666,20 +686,23 @@ fn render_style(spec: &IconSpec) -> IconStyle {
     }
 }
 
+/// The icon of the installed official app, decoded once and cached.
+fn base_icon_image(ctx: &Context, cache: &BaseIconCache) -> ApiResult<std::sync::Arc<RgbaImage>> {
+    let app = ctx.require_base()?;
+    if ctx.platform().strategy().needs_rebuild_on_update() {
+        cache.get(&base_icon_file(&app.path))
+    } else {
+        cache.get(&ctx.platform().base_icon(&app)?)
+    }
+}
+
 /// Renders the icon as a [`PREVIEW_SIZE`] px PNG, base64-encoded (no `data:` prefix).
 ///
 /// A preset is recolored from the icon of the base app, which is decoded once and cached; a custom image does
 /// not need the base app.
 pub fn preview_icon(ctx: &Context, cache: &BaseIconCache, spec: &IconSpec) -> ApiResult<String> {
     let base: std::sync::Arc<RgbaImage> = match &spec.kind {
-        IconKind::Preset { .. } => {
-            let app = ctx.require_base()?;
-            if ctx.platform().strategy().needs_rebuild_on_update() {
-                cache.get(&base_icon_file(&app.path))?
-            } else {
-                cache.get(&ctx.platform().base_icon(&app)?)?
-            }
-        }
+        IconKind::Preset { .. } => base_icon_image(ctx, cache)?,
         IconKind::Custom { .. } => std::sync::Arc::new(RgbaImage::new(1, 1)),
     };
     let render_spec = doppel_icons::IconSpec {
@@ -688,6 +711,13 @@ pub fn preview_icon(ctx: &Context, cache: &BaseIconCache, spec: &IconSpec) -> Ap
     };
     let rendered = doppel_icons::render(&render_spec, &base)?;
     Ok(doppel_icons::to_png_base64(&rendered, PREVIEW_SIZE)?)
+}
+
+/// The icon of the official app as it is, unchanged, as a [`PREVIEW_SIZE`] px PNG, base64-encoded (no `data:`
+/// prefix). Read from the installed app; nothing is written.
+pub fn official_icon(ctx: &Context, cache: &BaseIconCache) -> ApiResult<String> {
+    let icon = base_icon_image(ctx, cache)?;
+    Ok(doppel_icons::to_png_base64(&icon, PREVIEW_SIZE)?)
 }
 
 #[cfg(test)]
@@ -875,6 +905,82 @@ mod tests {
         assert_eq!(json["slug"], "work");
         assert_eq!(json["running"], true);
         assert_eq!(json["icon"]["type"], "preset");
+    }
+
+    #[test]
+    fn the_official_app_is_listed_apart_and_does_not_count_as_an_instance() {
+        let env = Env::new();
+        env.ctx()
+            .store
+            .update_settings(|s| s.max_instances = 1)
+            .unwrap();
+        let list = list_instances(&env.ctx()).unwrap();
+        assert!(list.instances.is_empty());
+        let official = list.official.unwrap();
+        assert_eq!(official.name, "Claude");
+        assert_eq!(official.version, "2.0.0");
+        assert_eq!(official.path, env.claude);
+        assert!(!official.running);
+        let json = serde_json::to_value(list_instances(&env.ctx()).unwrap()).unwrap();
+        assert_eq!(json["official"]["name"], "Claude");
+        assert_eq!(json["official"]["running"], false);
+
+        // It takes no slot: with a limit of one, the first instance can still be made.
+        let before = status(&env.ctx()).unwrap();
+        assert_eq!(before.instance_count, 0);
+        assert!(before.can_create);
+        made(&env, "Work");
+        assert_eq!(status(&env.ctx()).unwrap().instance_count, 1);
+
+        // Its running state is its own, not that of an instance.
+        env.log.lock().unwrap().running = vec![env.claude.clone()];
+        let list = list_instances(&env.ctx()).unwrap();
+        assert!(list.official.unwrap().running);
+        assert!(!list.instances[0].running);
+    }
+
+    #[test]
+    fn without_claude_there_is_no_official_app_to_list_or_open() {
+        let env = Env::with_base(None);
+        assert_eq!(list_instances(&env.ctx()).unwrap().official, None);
+        let error = open_official(&env.ctx()).unwrap_err();
+        assert_eq!(error.code, ErrorCode::ClaudeMissing);
+        let error = official_icon(&env.ctx(), env.state.base_icons()).unwrap_err();
+        assert_eq!(error.code, ErrorCode::ClaudeMissing);
+        assert!(env.events().is_empty(), "{:?}", env.events());
+    }
+
+    #[test]
+    fn opening_the_official_app_goes_to_the_backend_and_never_launches_an_instance() {
+        let env = Env::new();
+        made(&env, "Work");
+        env.log.lock().unwrap().events.clear();
+        open_official(&env.ctx()).unwrap();
+        assert_eq!(
+            env.events(),
+            [format!("launch official {}", env.claude.display())]
+        );
+        // Nothing about it was recorded as an instance.
+        assert_eq!(status(&env.ctx()).unwrap().instance_count, 1);
+    }
+
+    #[test]
+    fn the_official_icon_is_the_installed_icon_unchanged() {
+        let env = Env::new();
+        let image = decode(&official_icon(&env.ctx(), env.state.base_icons()).unwrap());
+        assert_eq!((image.width(), image.height()), (256, 256));
+        // The orange body and the white cross of the fake Claude icon, not recolored.
+        let rgba = image.to_rgba8();
+        let body = rgba.get_pixel(30, 30);
+        assert!(
+            body[0].abs_diff(217) < 6 && body[1].abs_diff(119) < 6 && body[2].abs_diff(87) < 6,
+            "{body:?}"
+        );
+        let cross = rgba.get_pixel(128, 128);
+        assert!(
+            cross[0] > 245 && cross[1] > 245 && cross[2] > 245,
+            "{cross:?}"
+        );
     }
 
     #[test]

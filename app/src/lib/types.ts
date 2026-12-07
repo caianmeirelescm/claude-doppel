@@ -143,9 +143,23 @@ export interface InstanceView {
   running: boolean;
 }
 
+/**
+ * The installed official Claude app, shown read-only before the instances. Doppel only opens it: it never changes,
+ * rebuilds, signs or deletes it, and it does not count toward the instance limit.
+ */
+export interface OfficialApp {
+  /** `Claude`. */
+  name: string;
+  path: string;
+  version: string;
+  running: boolean;
+}
+
 export interface InstanceList {
   base_version: string | null;
   max_instances: number;
+  /** `null` when Claude Desktop is not installed. Never part of `instances`. */
+  official: OfficialApp | null;
   instances: InstanceView[];
 }
 
