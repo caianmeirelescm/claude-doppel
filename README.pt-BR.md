@@ -191,8 +191,9 @@ terminal novo. Remova a pasta na mesma página antes de desinstalar o Doppel, ou
 
 ### Atualizar o Doppel
 
-O Doppel for Claude se atualiza sozinho a partir das releases do GitHub. **About > Updates** mostra se há uma versão
-nova, e **Update to …** baixa o arquivo do seu sistema dessa release, confere o SHA-256 dele com o
+O Doppel for Claude se atualiza sozinho a partir das releases do GitHub. A seção **Doppel for Claude**, no topo do
+**Settings**, mostra se há uma versão nova (o item Settings da barra lateral ganha um ponto, e o About também avisa), e
+**Update to …** baixa o arquivo do seu sistema dessa release, confere o SHA-256 dele com o
 `SHA256SUMS.txt` da release, instala e abre o Doppel de novo. As instâncias e os dados delas não são tocados e podem
 ficar abertas.
 
@@ -204,13 +205,14 @@ ficar abertas.
 - **Windows:** o instalador da versão nova roda em modo silencioso na mesma pasta e abre o Doppel no fim. Só uma cópia
   instalada (com `uninstall.exe` ao lado) se atualiza sozinha.
 - **Quando ele verifica:** ao abrir, se **Check for updates when Doppel opens** estiver ligado (o padrão), e quando você
-  clica em **Check for updates**. A verificação é uma requisição ao GitHub que baixa o pequeno `SHA256SUMS.txt` da
+  clica em **Check for updates** no Settings ou escolhe **Doppel for Claude > Check for Updates…** na barra de menus do
+  macOS. A verificação é uma requisição ao GitHub que baixa o pequeno `SHA256SUMS.txt` da
   última release (o GitHub vê o seu IP e a versão do Doppel no user agent). Nada é baixado ou instalado até você clicar
-  no botão. Desligue a verificação no About ou com `doppel settings set check-app-updates off`.
+  no botão. Desligue a verificação no Settings ou com `doppel settings set check-app-updates off`.
 - **Confiança:** a mesma dos instaladores: HTTPS do GitHub mais o checksum da mesma release, que protege contra um
   download corrompido, não contra uma release comprometida. Uma pré-release nunca é oferecida.
 - Quando o Doppel não consegue se atualizar (um build de desenvolvimento, um Mac Intel, uma pasta em que ele não pode
-  escrever), o About diz o motivo e aponta para a página da release. Rodar de novo o instalador de uma linha também
+  escrever), o Settings diz o motivo e aponta para a página da release. Rodar de novo o instalador de uma linha também
   atualiza o Doppel.
 
 ## Primeiro uso

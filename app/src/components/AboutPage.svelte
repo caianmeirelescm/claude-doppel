@@ -2,7 +2,6 @@
   import * as api from "../lib/api";
   import { useStore } from "../lib/store.svelte";
   import { PRODUCT, REPO_URL, strings } from "../lib/strings";
-  import UpdateSection from "./UpdateSection.svelte";
 
   const store = useStore();
   const t = strings.about;
@@ -14,6 +13,19 @@
     <h2 class="product">{PRODUCT}</h2>
     <p class="slogan">{strings.slogan}</p>
     <p class="muted">{t.version(store.status?.app_version ?? "")}</p>
+    {#if store.update?.available}
+      <p class="update">
+        <span class="dot" aria-hidden="true"></span>
+        {t.updateAvailable(store.update.latest_version)}
+        <button
+          type="button"
+          class="btn"
+          onclick={() => (store.view = "settings")}
+        >
+          {t.openSettings}
+        </button>
+      </p>
+    {/if}
     <p class="lead">{t.description}</p>
     <a
       href={REPO_URL}
@@ -25,8 +37,6 @@
       {t.repo}
     </a>
   </header>
-
-  <UpdateSection />
 
   <section class="panel section" aria-labelledby="disclaimer">
     <h2 id="disclaimer">{t.disclaimerTitle}</h2>
@@ -88,6 +98,18 @@
   .product {
     font-size: 20px;
     letter-spacing: -0.01em;
+  }
+  .update {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .update .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex: none;
   }
   .lead {
     max-width: 460px;

@@ -9,6 +9,7 @@
   import Icon from "./Icon.svelte";
   import SigningSetup from "./SigningSetup.svelte";
   import Toggle from "./Toggle.svelte";
+  import UpdateSection from "./UpdateSection.svelte";
 
   const store = useStore();
   const t = strings.settings;
@@ -123,6 +124,8 @@
   <p class="saved small muted" role="status">
     {savedFlash ? `${savedFlash}: ${strings.common.saved}` : ""}
   </p>
+
+  <UpdateSection />
 
   <section class="panel section" aria-labelledby="{uid}-claude">
     <h2 id="{uid}-claude">{t.claude}</h2>

@@ -163,6 +163,10 @@ export class AppStore {
       api.onUpdateProgress((p) => {
         if (this.updatePhase) this.updatePhase = p.phase;
       }),
+      api.onMenuCheckForUpdates(() => {
+        this.view = "settings";
+        void this.checkForUpdate(true);
+      }),
       api.onBaseAppChanged((status) => {
         void this.applyStatus(status);
       }),

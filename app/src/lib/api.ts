@@ -305,6 +305,11 @@ export const onUpdateProgress = (
   handler: (event: UpdateProgress) => void,
 ): Promise<UnlistenFn> => subscribe<UpdateProgress>("update-progress", handler);
 
+/** "Check for Updates…" was chosen in the app menu (macOS). */
+export const onMenuCheckForUpdates = (
+  handler: () => void,
+): Promise<UnlistenFn> => subscribe<null>("menu-check-for-updates", handler);
+
 /** Claude Desktop appeared or disappeared in `/Applications` or `~/Applications`. */
 export const onBaseAppChanged = (
   handler: (status: AppStatus) => void,

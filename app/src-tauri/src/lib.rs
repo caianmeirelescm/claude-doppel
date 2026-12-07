@@ -11,8 +11,11 @@
 //! * [`watcher`]: notices Claude Desktop being installed or removed;
 //! * [`window`]: the window material (macOS vibrancy behind the sidebar) and the command that reports it;
 //! * [`cli_install`]: the "install the `doppel` command in the terminal" symlink;
-//! * [`updater`]: updates of Doppel for Claude itself, from the GitHub releases.
+//! * [`updater`]: updates of Doppel for Claude itself, from the GitHub releases;
+//! * [`app_menu`]: the macOS menu bar, with "Check for Updates…".
 
+#[cfg(target_os = "macos")]
+pub mod app_menu;
 pub mod cli_install;
 pub mod commands;
 pub mod error;
@@ -45,7 +48,12 @@ struct Watch(#[allow(dead_code)] Option<WatchHandle>);
 /// Panics if the Tauri runtime fails to start.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(app_menu::build)
+        .on_menu_event(app_menu::on_event);
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::for_system())

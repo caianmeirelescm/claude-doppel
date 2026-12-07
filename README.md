@@ -183,7 +183,8 @@ Remove it on the same page before you uninstall Doppel, or the (harmless) entry 
 
 ### Updating Doppel
 
-Doppel for Claude updates itself from the GitHub releases. **About > Updates** shows whether a newer version is out,
+Doppel for Claude updates itself from the GitHub releases. The **Doppel for Claude** section at the top of
+**Settings** shows whether a newer version is out (the Settings item in the sidebar gets a dot, and About mentions it),
 and **Update to …** downloads the file for your system from that release, checks its SHA-256 against the
 release's `SHA256SUMS.txt`, installs it and opens Doppel again. Your instances and their data are not touched, and they
 can stay open.
@@ -196,12 +197,12 @@ can stay open.
 - **Windows:** the installer of the new version runs silently in the same folder and opens Doppel when it is done.
   Only an installed copy (with `uninstall.exe` next to it) updates itself.
 - **When it looks:** when Doppel opens, if **Check for updates when Doppel opens** is on (the default), and when you
-  press **Check for updates**. A check is one request to GitHub that downloads the small `SHA256SUMS.txt` of the latest
+  press **Check for updates** in Settings or choose **Doppel for Claude > Check for Updates…** in the macOS menu bar. A check is one request to GitHub that downloads the small `SHA256SUMS.txt` of the latest
   release (GitHub sees your IP address and Doppel's version in the user agent). Nothing is downloaded or installed until
-  you press the button. Turn the check off in About or with `doppel settings set check-app-updates off`.
+  you press the button. Turn the check off in Settings or with `doppel settings set check-app-updates off`.
 - **Trust:** the same as the installers: HTTPS from GitHub plus the checksum from the same release, which protects
   against a corrupt download, not against a compromised release. A prerelease is never offered.
-- When Doppel cannot update itself (a development build, an Intel Mac, a folder it cannot write to), About says why and
+- When Doppel cannot update itself (a development build, an Intel Mac, a folder it cannot write to), Settings says why and
   links to the release page. Running the one-line installer again also updates Doppel.
 
 ## First run

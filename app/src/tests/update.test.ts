@@ -11,15 +11,20 @@ afterEach(() => {
 const calls = (command: string) =>
   mock.calls.filter((c) => c.command === command);
 
-/** Opens the About page and returns its "Updates" section. */
-async function openUpdates(user: ReturnType<typeof renderApp>["user"]) {
-  await instancesScreen();
-  await user.click(screen.getByRole("button", { name: /^About/ }));
+/** The "Doppel for Claude" section of Settings, once Settings is open. */
+async function updatesSection() {
   const heading = await screen.findByRole("heading", {
-    name: "Updates",
+    name: "Doppel for Claude",
     level: 2,
   });
   return within(heading.closest("section") as HTMLElement);
+}
+
+/** Opens Settings and returns its "Doppel for Claude" section. */
+async function openUpdates(user: ReturnType<typeof renderApp>["user"]) {
+  await instancesScreen();
+  await user.click(screen.getByRole("button", { name: /^Settings/ }));
+  return updatesSection();
 }
 
 describe("updates of Doppel itself", () => {
@@ -28,9 +33,7 @@ describe("updates of Doppel itself", () => {
     const updates = await openUpdates(user);
 
     expect(
-      await updates.findByText(
-        "Doppel for Claude is up to date (version 0.1.0).",
-      ),
+      await updates.findByText("Up to date (version 0.1.0)."),
     ).toBeInTheDocument();
     expect(calls("check_for_update")).toHaveLength(1);
     expect(
@@ -41,20 +44,87 @@ describe("updates of Doppel itself", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("marks About and announces a newer version once", async () => {
+  it("marks Settings and announces a newer version once", async () => {
     mock.reset("update");
     renderApp();
     await instancesScreen();
 
-    const about = screen.getByRole("button", { name: /^About/ });
+    const settings = screen.getByRole("button", { name: /^Settings/ });
     expect(
-      await within(about).findByText("New version of Doppel available"),
+      await within(settings).findByText("New version of Doppel available"),
     ).toBeInTheDocument();
     expect(
       await screen.findByText(
-        "Doppel for Claude 0.2.0 is available. Update it from About.",
+        "Doppel for Claude 0.2.0 is available. Update it in Settings.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("is mentioned in About, which leads to Settings", async () => {
+    mock.reset("update");
+    const { user } = renderApp();
+    await instancesScreen();
+    await user.click(screen.getByRole("button", { name: /^About/ }));
+
+    expect(
+      await screen.findByText(/Version 0\.2\.0 is available\./),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Update to/ }),
+    ).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Update in Settings" }),
+    );
+    const updates = await updatesSection();
+    expect(
+      updates.getByRole("button", { name: "Update to 0.2.0" }),
+    ).toBeInTheDocument();
+  });
+
+  it("says nothing about updates in About when there is none", async () => {
+    const { user } = renderApp();
+    await instancesScreen();
+    await waitFor(() => expect(calls("check_for_update")).toHaveLength(1));
+    await user.click(screen.getByRole("button", { name: /^About/ }));
+    await screen.findByRole("heading", { name: "Unofficial tool" });
+    expect(screen.queryByText(/is available/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Update in Settings" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("opens Settings and checks again from the app menu", async () => {
+    mock.reset("update");
+    renderApp();
+    await instancesScreen();
+    await waitFor(() => expect(calls("check_for_update")).toHaveLength(1));
+
+    mock.emit("menu-check-for-updates", null);
+    const updates = await updatesSection();
+    await waitFor(() => expect(calls("check_for_update")).toHaveLength(2));
+    expect(
+      await updates.findByRole("button", { name: "Update to 0.2.0" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Settings/ })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
+  it("shows an error when the check from the app menu fails", async () => {
+    renderApp();
+    await instancesScreen();
+    await waitFor(() => expect(calls("check_for_update")).toHaveLength(1));
+
+    mock.control.failCheck = {
+      code: "failed",
+      message: "Cannot look up the latest release: GitHub cannot be reached.",
+    };
+    mock.emit("menu-check-for-updates", null);
+    const updates = await updatesSection();
+    expect(await updates.findByRole("alert")).toHaveTextContent(
+      "GitHub cannot be reached",
+    );
   });
 
   it("downloads, checks and installs the update, then restarts", async () => {
@@ -164,7 +234,7 @@ describe("updates of Doppel itself", () => {
     await user.click(
       updates.getByRole("button", { name: "Check for updates" }),
     );
-    expect(await updates.findByText(/is up to date/)).toBeInTheDocument();
+    expect(await updates.findByText(/Up to date/)).toBeInTheDocument();
     expect(updates.queryByRole("alert")).not.toBeInTheDocument();
   });
 

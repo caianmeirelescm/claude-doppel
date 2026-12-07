@@ -1,6 +1,6 @@
 <script lang="ts">
-  // "Updates" on the About page: is a newer Doppel for Claude released, install it, and whether to look when the
-  // app opens. The backend downloads only what the button asks for; see `src-tauri/src/updater.rs`.
+  // "Doppel for Claude" at the top of Settings: is a newer Doppel released, install it, and whether to look when the
+  // app opens (also reached from "Check for Updates…" in the macOS app menu). The backend downloads only what the button asks for; see `src-tauri/src/updater.rs`.
   import * as api from "../lib/api";
   import { useStore } from "../lib/store.svelte";
   import { strings } from "../lib/strings";

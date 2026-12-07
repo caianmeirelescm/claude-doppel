@@ -7,6 +7,7 @@
 //! | `build-failed`     | [`BuildFailed`]: `{ instanceKey, operation, error }`            |
 //! | `base-app-changed` | [`AppStatus`](crate::types::AppStatus)                          |
 //! | `update-progress`  | [`UpdateProgress`]: `{ phase }`                                 |
+//! | `menu-check-for-updates` | none: "Check for Updates…" was chosen in the app menu (macOS) |
 
 use doppel_core::BuildStep;
 use serde::Serialize;
@@ -25,6 +26,8 @@ pub const BUILD_FAILED: &str = "build-failed";
 pub const BASE_APP_CHANGED: &str = "base-app-changed";
 /// Name of the event that reports where an update of Doppel itself is.
 pub const UPDATE_PROGRESS: &str = "update-progress";
+/// Name of the event that asks the page to check for a newer Doppel (the "Check for Updates…" menu item).
+pub const MENU_CHECK_FOR_UPDATES: &str = "menu-check-for-updates";
 
 /// An update of Doppel itself reached a phase.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
