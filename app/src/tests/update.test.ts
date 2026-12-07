@@ -11,6 +11,15 @@ afterEach(() => {
 const calls = (command: string) =>
   mock.calls.filter((c) => c.command === command);
 
+/**
+ * Waits until the check made at start has answered, not just started. The mock answers on a zero-delay timer, so a
+ * later timer runs after it and everything it set off.
+ */
+async function startCheckDone() {
+  await waitFor(() => expect(calls("check_for_update")).toHaveLength(1));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 /** The "Doppel for Claude" section of Settings, once Settings is open. */
 async function updatesSection() {
   const heading = await screen.findByRole("heading", {
@@ -97,7 +106,7 @@ describe("updates of Doppel itself", () => {
     mock.reset("update");
     renderApp();
     await instancesScreen();
-    await waitFor(() => expect(calls("check_for_update")).toHaveLength(1));
+    await startCheckDone();
 
     mock.emit("menu-check-for-updates", null);
     const updates = await updatesSection();
@@ -114,7 +123,7 @@ describe("updates of Doppel itself", () => {
   it("shows an error when the check from the app menu fails", async () => {
     renderApp();
     await instancesScreen();
-    await waitFor(() => expect(calls("check_for_update")).toHaveLength(1));
+    await startCheckDone();
 
     mock.control.failCheck = {
       code: "failed",
@@ -295,7 +304,7 @@ describe("updates of Doppel itself", () => {
     await screen.findByRole("heading", {
       name: "Welcome to Doppel for Claude",
     });
-    await waitFor(() => expect(calls("check_for_update")).toHaveLength(1));
+    await startCheckDone();
     // Nothing new: the welcome screen stays as it was.
     expect(
       screen.queryByRole("heading", { name: "Doppel for Claude", level: 2 }),
@@ -310,6 +319,71 @@ describe("updates of Doppel itself", () => {
     expect(
       screen.getByRole("heading", { name: "Welcome to Doppel for Claude" }),
     ).toBeInTheDocument();
+  });
+
+  it("shows the result of the check at start when one was asked meanwhile", async () => {
+    mock.reset("claude-missing");
+    const hold = deferred();
+    mock.control.holdCheck = hold.promise;
+    renderApp();
+    await screen.findByRole("heading", {
+      name: "Welcome to Doppel for Claude",
+    });
+    await waitFor(() => expect(calls("check_for_update")).toHaveLength(1));
+
+    mock.emit("menu-check-for-updates", null);
+    const updates = await updatesSection();
+    hold.release();
+    expect(
+      await updates.findByText("Up to date (version 0.1.0)."),
+    ).toBeInTheDocument();
+    // It joined the running check instead of starting another.
+    expect(calls("check_for_update")).toHaveLength(1);
+  });
+
+  it("shows why the check at start failed when one was asked meanwhile", async () => {
+    mock.reset("claude-missing");
+    const hold = deferred();
+    mock.control.holdCheck = hold.promise;
+    mock.control.failCheck = {
+      code: "failed",
+      message: "Cannot look up the latest release: GitHub cannot be reached.",
+    };
+    renderApp();
+    await waitFor(() => expect(calls("check_for_update")).toHaveLength(1));
+
+    mock.emit("menu-check-for-updates", null);
+    const updates = await updatesSection();
+    hold.release();
+    expect(await updates.findByRole("alert")).toHaveTextContent(
+      "GitHub cannot be reached",
+    );
+  });
+
+  it("can be checked from the Windows welcome screen with checks at start off", async () => {
+    mock.reset("claude-missing", true);
+    await mock.invoke("set_setting", {
+      key: "check-app-updates",
+      value: "off",
+    });
+    mock.calls.length = 0;
+    const { user } = renderApp();
+    await screen.findByRole("heading", {
+      name: "Welcome to Doppel for Claude",
+    });
+    expect(calls("check_for_update")).toHaveLength(0);
+
+    await user.click(
+      screen.getByRole("button", { name: "Check for Doppel updates" }),
+    );
+    const updates = await updatesSection();
+    expect(
+      await updates.findByText("Up to date (version 0.1.0)."),
+    ).toBeInTheDocument();
+    // The section has its own button now.
+    expect(
+      screen.queryByRole("button", { name: "Check for Doppel updates" }),
+    ).not.toBeInTheDocument();
   });
 
   it("works the same on Windows", async () => {

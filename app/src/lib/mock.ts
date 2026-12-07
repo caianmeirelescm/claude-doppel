@@ -260,6 +260,8 @@ export interface MockControl {
   update: UpdateCheck;
   /** The next `check_for_update` fails with this error (GitHub cannot be reached, ...). */
   failCheck: ApiError | null;
+  /** When set, `check_for_update` waits for it before answering (a slow network). */
+  holdCheck: Promise<void> | null;
   /** The next `install_update` fails with this error, after the download. */
   failUpdate: ApiError | null;
   /** When set, `install_update` waits for it after the download starts (to inspect the progress). */
@@ -323,6 +325,7 @@ class MockBackend {
       cliAvailable: true,
       update: updateFor(scenario),
       failCheck: null,
+      holdCheck: null,
       failUpdate: null,
       holdUpdate: null,
       restarted: false,
@@ -347,6 +350,7 @@ class MockBackend {
     this.control.cliAvailable = true;
     this.control.update = updateFor(scenario);
     this.control.failCheck = null;
+    this.control.holdCheck = null;
     this.control.failUpdate = null;
     this.control.holdUpdate = null;
     this.control.restarted = false;
@@ -622,7 +626,8 @@ class MockBackend {
     }
   }
 
-  private checkForUpdate(): UpdateCheck {
+  private async checkForUpdate(): Promise<UpdateCheck> {
+    await this.control.holdCheck;
     const failure = this.control.failCheck;
     if (failure) {
       this.control.failCheck = null;

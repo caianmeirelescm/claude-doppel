@@ -100,6 +100,8 @@ export class AppStore {
   updatePhase = $state<UpdatePhase | null>(null);
   /** The user asked for a check (button or app menu), so its result is shown even when nothing is new. */
   updateRequested = $state(false);
+  /** The user asked for a check while the one made at start was still running: that one reports like a manual one. */
+  private manualJoined = false;
 
   private unlisten: UnlistenFn[] = [];
   private poll: ReturnType<typeof setInterval> | undefined;
@@ -560,21 +562,25 @@ export class AppStore {
 
   /**
    * Looks for a newer release of Doppel. The check made when the app opens (`manual` false) never shows an
-   * error, and announces a new version once with a toast.
+   * error, and announces a new version once with a toast. A manual check asked while another one runs joins it.
    */
   async checkForUpdate(manual = true): Promise<void> {
-    if (this.updateChecking || this.updatePhase) return;
-    this.updateChecking = true;
     if (manual) {
-      this.updateError = null;
       this.updateRequested = true;
+      this.updateError = null;
     }
+    if (this.updatePhase) return;
+    if (this.updateChecking) {
+      if (manual) this.manualJoined = true;
+      return;
+    }
+    this.updateChecking = true;
     try {
       const found = await api.checkForUpdate();
       if (this.disposed) return;
       this.update = found;
       this.updateError = null;
-      if (!manual && found.available)
+      if (!manual && !this.manualJoined && found.available)
         this.toast(
           "info",
           this.showWelcome
@@ -582,9 +588,11 @@ export class AppStore {
             : strings.update.toast(found.latest_version),
         );
     } catch (e) {
-      if (manual) this.updateError = errorText(api.toApiError(e));
+      if (manual || this.manualJoined)
+        this.updateError = errorText(api.toApiError(e));
     } finally {
       this.updateChecking = false;
+      this.manualJoined = false;
     }
   }
 

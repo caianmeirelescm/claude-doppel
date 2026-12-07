@@ -405,6 +405,7 @@ const base = {
     title: "Doppel for Claude",
     checking: "Checking for updates…",
     check: "Check for updates",
+    checkFromWelcome: "Check for Doppel updates",
     upToDate: (v: string) => `Up to date (version ${v}).`,
     available: (latest: string, current: string) =>
       `Version ${latest} is available. You have ${current}.`,

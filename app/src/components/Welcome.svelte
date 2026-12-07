@@ -118,6 +118,18 @@
           </button>
           <p class="small muted" role="status">{message ?? t.waiting}</p>
         </div>
+
+        {#if !showUpdates}
+          <!-- Windows has no app menu: this is the only way to check here when checks at start are off. -->
+          <button
+            type="button"
+            class="btn btn-quiet"
+            disabled={store.updateChecking}
+            onclick={() => store.checkForUpdate()}
+          >
+            {strings.update.checkFromWelcome}
+          </button>
+        {/if}
       {/if}
       <p class="small muted brand">{PRODUCT}</p>
     </div>

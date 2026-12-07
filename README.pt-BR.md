@@ -193,9 +193,10 @@ terminal novo. Remova a pasta na mesma página antes de desinstalar o Doppel, ou
 
 O Doppel for Claude se atualiza sozinho a partir das releases do GitHub. A seção **Doppel for Claude**, no topo do
 **Settings**, mostra se há uma versão nova (o item Settings da barra lateral ganha um ponto, e o About também avisa;
-enquanto o Claude Desktop não está instalado, a tela de boas-vindas mostra a seção no lugar dele), e **Update to …**
-baixa o arquivo do seu sistema dessa release, confere o SHA-256 dele com o `SHA256SUMS.txt` da release, instala e abre
-o Doppel de novo. As instâncias e os dados delas não são tocados e podem ficar abertas.
+enquanto o Claude Desktop não está instalado, a tela de boas-vindas mostra a seção no lugar dele e tem **Check for
+Doppel updates**), e **Update to …** baixa o arquivo do seu sistema dessa release, confere o SHA-256 dele com o
+`SHA256SUMS.txt` da release, instala e abre o Doppel de novo. As instâncias e os dados delas não são tocados e podem
+ficar abertas.
 
 - **macOS:** o app novo é descompactado ao lado do atual. O bundle identifier, a versão e a assinatura dele são
   conferidos antes de trocar os dois, e se algo falhar o app atual fica como estava. Isso funciona quando o Doppel está
