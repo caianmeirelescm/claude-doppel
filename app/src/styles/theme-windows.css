@@ -228,6 +228,10 @@ body {
 .side-count {
   color: var(--text-2);
 }
+/* Fluent's attention dot: a small solid badge in the accent color. */
+.side-badge {
+  background: var(--accent);
+}
 .content {
   background: var(--content-bg);
   border: 1px solid var(--border);

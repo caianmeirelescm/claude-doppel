@@ -10,7 +10,8 @@
 //! * [`state`]: the build lock, the context factory and the icon cache;
 //! * [`watcher`]: notices Claude Desktop being installed or removed;
 //! * [`window`]: the window material (macOS vibrancy behind the sidebar) and the command that reports it;
-//! * [`cli_install`]: the "install the `doppel` command in the terminal" symlink.
+//! * [`cli_install`]: the "install the `doppel` command in the terminal" symlink;
+//! * [`updater`]: updates of Doppel for Claude itself, from the GitHub releases.
 
 pub mod cli_install;
 pub mod commands;
@@ -19,6 +20,7 @@ pub mod events;
 pub mod service;
 pub mod state;
 pub mod types;
+pub mod updater;
 #[cfg(windows)]
 mod user_path;
 pub mod watcher;
@@ -55,6 +57,8 @@ pub fn run() {
             app.manage(Watch(handle));
             // The page paints its sidebar transparent only when this succeeds (see `window::window_vibrancy`).
             app.manage(window::apply(app));
+            // What earlier updates left behind (downloads, sidecars that open instances used).
+            std::thread::spawn(updater::clean_leftovers);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -87,6 +91,8 @@ pub fn run() {
             commands::cli_install_status,
             commands::install_cli,
             commands::uninstall_cli,
+            commands::check_for_update,
+            commands::install_update,
             window::window_vibrancy,
         ])
         .run(tauri::generate_context!())

@@ -185,6 +185,10 @@ pub fn settings(view: &SettingsView) -> String {
             }
             .to_owned(),
         ],
+        vec![
+            "check-app-updates".to_owned(),
+            if view.check_app_updates { "on" } else { "off" }.to_owned(),
+        ],
     ];
     rows.iter()
         .map(|r| format!("{:<22}{}", r[0], r[1]))
@@ -359,10 +363,11 @@ mod tests {
             signing: "doppel-local".into(),
             max_instances: 10,
             default_update_check: true,
+            check_app_updates: false,
         });
         assert_eq!(
             text,
-            "base-app-path         auto\nsigning               doppel-local\nmax-instances         10\ndefault-update-check  on"
+            "base-app-path         auto\nsigning               doppel-local\nmax-instances         10\ndefault-update-check  on\ncheck-app-updates     off"
         );
     }
 

@@ -394,7 +394,7 @@ pub enum SettingsCommand {
     /// Change a setting.
     Set {
         /// One of: base-app-path (a path or `auto`), signing (doppel-local, adhoc or identity:<name-or-sha1>),
-        /// max-instances (1 to 10), default-update-check (on or off).
+        /// max-instances (1 to 10), default-update-check (on or off), check-app-updates (on or off).
         #[arg(value_name = "KEY")]
         key: String,
         /// The new value.

@@ -399,6 +399,33 @@ const base = {
     license: "Released under the MIT license.",
   },
 
+  update: {
+    title: "Updates",
+    checking: "Checking for updates…",
+    check: "Check for updates",
+    upToDate: (v: string) => `Doppel for Claude is up to date (version ${v}).`,
+    available: (latest: string, current: string) =>
+      `Version ${latest} is available. You have ${current}.`,
+    install: (v: string) => `Update to ${v}`,
+    notes: "What’s new",
+    openRelease: "Open the release page",
+    restartNote:
+      "Doppel for Claude downloads the update, checks it, installs it and opens again. Your instances are not touched and can stay open.",
+    manualNote: "Install this version yourself:",
+    phase: {
+      downloading: "Downloading the update…",
+      verifying: "Checking the download…",
+      installing: "Installing the update…",
+      restarting: "Opening the new version…",
+    },
+    auto: "Check for updates when Doppel opens",
+    autoHint:
+      "Looks at the latest release on GitHub. Nothing is downloaded or installed until you choose to update.",
+    badge: "Update available",
+    toast: (v: string) =>
+      `Doppel for Claude ${v} is available. Update it from About.`,
+  },
+
   toast: {
     created: (name: string) => `${name} is ready.`,
     updated: (name: string) => `${name} was updated.`,

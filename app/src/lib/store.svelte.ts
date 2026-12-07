@@ -20,6 +20,8 @@ import type {
   RebuildSummary,
   SettingKey,
   SettingsView,
+  UpdateCheck,
+  UpdatePhase,
 } from "./api";
 import { strings } from "./strings";
 
@@ -88,6 +90,14 @@ export class AppStore {
   signingError = $state<string | null>(null);
   /** Rendered icons (data URLs) by spec; shared by the cards and the editor. */
   icons = $state<Record<string, string>>({});
+  /** What the last check for a newer Doppel found; `null` until one succeeded. */
+  update = $state<UpdateCheck | null>(null);
+  /** A check for a newer Doppel is running. */
+  updateChecking = $state(false);
+  /** Why the last check (one the user asked for) or the last update failed. */
+  updateError = $state<string | null>(null);
+  /** Where the update of Doppel is; `null` when none runs. */
+  updatePhase = $state<UpdatePhase | null>(null);
 
   private unlisten: UnlistenFn[] = [];
   private poll: ReturnType<typeof setInterval> | undefined;
@@ -99,6 +109,8 @@ export class AppStore {
   // ---- derived ----------------------------------------------------------------------------------
 
   instances = $derived(this.list?.instances ?? []);
+  /** A newer Doppel for Claude was found. */
+  updateAvailable = $derived(this.update?.available === true);
   outdated = $derived(this.instances.filter((i) => i.status === "outdated"));
   claudeMissing = $derived(this.status !== null && this.status.base === null);
   /** Instances are shortcuts to the installed Claude: nothing to sign, update or import. */
@@ -148,6 +160,9 @@ export class AppStore {
       api.onBuildFinished(() => {
         // The command that started the build refreshes the lists when it returns.
       }),
+      api.onUpdateProgress((p) => {
+        if (this.updatePhase) this.updatePhase = p.phase;
+      }),
       api.onBaseAppChanged((status) => {
         void this.applyStatus(status);
       }),
@@ -167,6 +182,7 @@ export class AppStore {
       REFRESH_INTERVAL_MS,
     );
     await this.load();
+    if (this.settings?.check_app_updates) void this.checkForUpdate(false);
   }
 
   /** Refreshes the lists unless a build is running or the window is hidden. */
@@ -531,6 +547,46 @@ export class AppStore {
       return text;
     } finally {
       this.signingBusy = false;
+    }
+  }
+
+  // ---- updates of Doppel itself -----------------------------------------------------------------
+
+  /**
+   * Looks for a newer release of Doppel. The check made when the app opens (`manual` false) never shows an
+   * error, and announces a new version once with a toast.
+   */
+  async checkForUpdate(manual = true): Promise<void> {
+    if (this.updateChecking || this.updatePhase) return;
+    this.updateChecking = true;
+    if (manual) this.updateError = null;
+    try {
+      const found = await api.checkForUpdate();
+      if (this.disposed) return;
+      this.update = found;
+      this.updateError = null;
+      if (!manual && found.available)
+        this.toast("info", strings.update.toast(found.latest_version));
+    } catch (e) {
+      if (manual) this.updateError = errorText(api.toApiError(e));
+    } finally {
+      this.updateChecking = false;
+    }
+  }
+
+  /** Installs the update found by the last check; the app then quits and opens again. Only from a button. */
+  async installUpdate(): Promise<void> {
+    const found = this.update;
+    if (!found?.available || found.install !== "automatic") return;
+    if (this.updatePhase || this.busy) return;
+    this.updateError = null;
+    this.updatePhase = "downloading";
+    try {
+      await api.installUpdate();
+      this.updatePhase = "restarting";
+    } catch (e) {
+      this.updatePhase = null;
+      this.updateError = errorText(api.toApiError(e));
     }
   }
 

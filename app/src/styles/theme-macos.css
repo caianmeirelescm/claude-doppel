@@ -223,6 +223,10 @@ body {
 .side-count {
   color: var(--text-2);
 }
+.side-badge {
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--glass-edge-soft);
+}
 
 /* Content layer: a standard, opaque material (never transparent, so it stays readable over any desktop). */
 .content {

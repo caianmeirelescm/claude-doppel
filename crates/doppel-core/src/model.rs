@@ -311,6 +311,9 @@ pub struct Settings {
     pub max_instances: usize,
     /// Initial value of "check for updates on open" for new instances.
     pub default_update_check: bool,
+    /// Whether Doppel for Claude looks for a newer release of itself when it opens. Instances are not involved:
+    /// this is about the Doppel app only.
+    pub check_app_updates: bool,
 }
 
 impl Default for Settings {
@@ -322,6 +325,7 @@ impl Default for Settings {
             signing: SigningChoice::default(),
             max_instances: DEFAULT_MAX_INSTANCES,
             default_update_check: true,
+            check_app_updates: true,
         }
     }
 }

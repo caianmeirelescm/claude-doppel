@@ -278,10 +278,44 @@ export interface SettingsView {
   signing: string;
   max_instances: number;
   default_update_check: boolean;
+  /** Whether Doppel looks for a newer release of itself when it opens. */
+  check_app_updates: boolean;
 }
 
 export type SettingKey =
-  "base-app-path" | "signing" | "max-instances" | "default-update-check";
+  | "base-app-path"
+  | "signing"
+  | "max-instances"
+  | "default-update-check"
+  | "check-app-updates";
+
+// ---- updates of Doppel itself -------------------------------------------------------------------
+
+/**
+ * How an available update can be installed here: `automatic` (download, check, install, reopen), `no_build` (the
+ * release has no file for this computer) or `manual` (this copy cannot replace itself; `reason` says why).
+ */
+export type InstallSupport = "automatic" | "no_build" | "manual";
+
+/** The answer of `check_for_update`. */
+export interface UpdateCheck {
+  current_version: string;
+  latest_version: string;
+  /** Whether the latest release is newer than the running app. */
+  available: boolean;
+  /** The GitHub page of the latest release. */
+  release_url: string;
+  install: InstallSupport;
+  reason: string | null;
+}
+
+export type UpdatePhase =
+  "downloading" | "verifying" | "installing" | "restarting";
+
+/** Payload of `update-progress`. */
+export interface UpdateProgress {
+  phase: UpdatePhase;
+}
 
 export interface SigningIdentity {
   name: string;

@@ -2,6 +2,7 @@
   import * as api from "../lib/api";
   import { useStore } from "../lib/store.svelte";
   import { PRODUCT, REPO_URL, strings } from "../lib/strings";
+  import UpdateSection from "./UpdateSection.svelte";
 
   const store = useStore();
   const t = strings.about;
@@ -24,6 +25,8 @@
       {t.repo}
     </a>
   </header>
+
+  <UpdateSection />
 
   <section class="panel section" aria-labelledby="disclaimer">
     <h2 id="disclaimer">{t.disclaimerTitle}</h2>
