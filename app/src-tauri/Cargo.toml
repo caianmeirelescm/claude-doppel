@@ -20,6 +20,8 @@ tauri-build.workspace = true
 doppel-cli.workspace = true
 doppel-core.workspace = true
 doppel-icons.workspace = true
+# Locks a download folder of an update while it is used (`src/updater.rs`). Same version as doppel-core.
+fs4 = "1.1.0"
 notify = "8.2.2"
 # Updates of the app itself (`src/updater.rs`): versions, SHA-256 of the downloads, staging folders.
 semver = "1.0.28"

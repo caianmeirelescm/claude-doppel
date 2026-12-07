@@ -31,11 +31,13 @@
 //! **Never in tests:** [`self_update_allowed`] is false under `cfg(test)` and with `DOPPEL_TEST_NO_UI`, and the
 //! frontend uses the mock backend outside Tauri. Tests drive the logic with a fake [`Fetch`] and temporary folders.
 
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, SystemTime};
 
+use fs4::FileExt;
 use semver::Version;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -59,6 +61,10 @@ const ASSET_SUFFIXES: [&str; 4] = [
 ];
 /// Prefix of the temporary folders of downloads.
 const TEMP_PREFIX: &str = "doppel-update-";
+/// A file in each download folder that the update using it keeps locked, so another Doppel leaves the folder alone.
+const IN_USE_FILE: &str = ".in-use";
+/// A download folder without [`IN_USE_FILE`] (it is made just after the folder) is removed only after this long.
+const UNLOCKED_GRACE: Duration = Duration::from_secs(24 * 60 * 60);
 /// Most bytes `SHA256SUMS.txt` may have.
 const SUMS_MAX_BYTES: usize = 64 * 1024;
 
@@ -394,7 +400,7 @@ pub fn install(
     if !self_update_allowed() {
         return Err("Doppel does not update itself in tests.".to_owned());
     }
-    let dir = download_dir()?;
+    let dir = DownloadDir::new_in(&std::env::temp_dir())?;
     let file = download(fetch, pending, dir.path(), phase)?;
     phase(UpdatePhase::Installing);
     match &pending.location {
@@ -421,12 +427,43 @@ pub fn install(
     }
 }
 
-/// A new temporary folder for a download.
-fn download_dir() -> Result<tempfile::TempDir, String> {
-    tempfile::Builder::new()
-        .prefix(TEMP_PREFIX)
-        .tempdir()
-        .map_err(|e| format!("Cannot create a temporary folder: {e}"))
+/// The temporary folder of one download, locked while this process uses it: [`clean_leftovers`] in another Doppel
+/// skips it. Removed when dropped.
+pub struct DownloadDir {
+    // Held, never read. Declared first, so it closes before the folder is removed (Windows cannot remove an open
+    // file).
+    _lock: File,
+    dir: tempfile::TempDir,
+}
+
+impl DownloadDir {
+    /// A new download folder in `base` (the system temporary folder outside tests).
+    pub fn new_in(base: &Path) -> Result<Self, String> {
+        let dir = tempfile::Builder::new()
+            .prefix(TEMP_PREFIX)
+            .tempdir_in(base)
+            .map_err(|e| format!("Cannot create a temporary folder: {e}"))?;
+        let path = dir.path().join(IN_USE_FILE);
+        let lock =
+            File::create(&path).map_err(|e| format!("Cannot create {}: {e}", path.display()))?;
+        FileExt::try_lock(&lock).map_err(|e| format!("Cannot lock {}: {e}", path.display()))?;
+        Ok(Self { _lock: lock, dir })
+    }
+
+    /// The folder.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        self.dir.path()
+    }
+
+    /// Keeps the folder after this process ends (the Windows installer runs from it). The lock ends with the
+    /// process.
+    #[cfg(windows)]
+    fn keep(self) -> PathBuf {
+        let Self { _lock: lock, dir } = self;
+        std::mem::forget(lock);
+        dir.keep()
+    }
 }
 
 /// Downloads the release file of `pending` into `dir` and checks it. Returns its path.
@@ -473,14 +510,43 @@ pub fn sha256_of(path: &Path) -> io::Result<String> {
         .collect())
 }
 
+/// Why [`swap`] failed.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug)]
+pub enum SwapError {
+    /// Nothing changed: the current app is where it was.
+    Unchanged(io::Error),
+    /// The new app could not be put in place (`error`) and the current one could not be put back (`restore`): it is
+    /// still at `aside`, which the caller must keep.
+    Stranded {
+        /// Why the new app could not be put in place.
+        error: io::Error,
+        /// Why the current app could not be put back.
+        restore: io::Error,
+    },
+}
+
 /// Puts `new_app` where `current` is: `current` goes to `aside` first and comes back if the second rename fails.
 /// Both must be on one volume (the caller unpacks next to `current`).
 #[cfg(any(target_os = "macos", test))]
-pub fn swap(current: &Path, new_app: &Path, aside: &Path) -> io::Result<()> {
-    fs::rename(current, aside)?;
-    if let Err(e) = fs::rename(new_app, current) {
-        let _ = fs::rename(aside, current);
-        return Err(e);
+pub fn swap(current: &Path, new_app: &Path, aside: &Path) -> Result<(), SwapError> {
+    swap_with(current, new_app, aside, &|from, to| fs::rename(from, to))
+}
+
+/// [`swap`] with the renames done by `rename` (tests make it fail).
+#[cfg(any(target_os = "macos", test))]
+fn swap_with(
+    current: &Path,
+    new_app: &Path,
+    aside: &Path,
+    rename: &dyn Fn(&Path, &Path) -> io::Result<()>,
+) -> Result<(), SwapError> {
+    rename(current, aside).map_err(SwapError::Unchanged)?;
+    if let Err(error) = rename(new_app, current) {
+        return Err(match rename(aside, current) {
+            Ok(()) => SwapError::Unchanged(error),
+            Err(restore) => SwapError::Stranded { error, restore },
+        });
     }
     Ok(())
 }
@@ -536,20 +602,49 @@ fn is_sidecar_leftover(file: &str) -> bool {
     })
 }
 
-/// Removes what earlier updates left: the temporary downloads and, on Windows, the renamed sidecars that no open
-/// instance uses any more. Best effort; called when the app starts.
+/// Removes what earlier updates left: the temporary downloads that no update uses any more and, on Windows, the
+/// renamed sidecars that no open instance uses any more. Best effort; called when the app starts.
 pub fn clean_leftovers() {
-    if let Ok(entries) = fs::read_dir(std::env::temp_dir()) {
-        for entry in entries.flatten() {
-            if entry.file_name().to_string_lossy().starts_with(TEMP_PREFIX) {
-                let _ = fs::remove_dir_all(entry.path());
-            }
-        }
-    }
+    remove_unused_downloads(&std::env::temp_dir(), SystemTime::now());
     #[cfg(windows)]
     if let Location::WindowsDir(dir) = current_location() {
         remove_sidecar_leftovers(&dir);
     }
+}
+
+/// Removes the download folders in `base` that no update holds (see [`DownloadDir`]). A folder whose lock file is
+/// missing may have just been made, so it stays until it is older than [`UNLOCKED_GRACE`] at `now`.
+pub fn remove_unused_downloads(base: &Path, now: SystemTime) {
+    let Ok(entries) = fs::read_dir(base) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if !entry.file_name().to_string_lossy().starts_with(TEMP_PREFIX) {
+            continue;
+        }
+        let dir = entry.path();
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let unused = match OpenOptions::new().write(true).open(dir.join(IN_USE_FILE)) {
+            // Taking the lock proves its update ended; the file is closed again before the folder goes.
+            Ok(file) => FileExt::try_lock(&file).is_ok(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|modified| is_stale(modified, now)),
+            Err(_) => false,
+        };
+        if unused {
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+}
+
+/// Whether something last changed at `modified` is older than [`UNLOCKED_GRACE`] at `now`.
+fn is_stale(modified: SystemTime, now: SystemTime) -> bool {
+    now.duration_since(modified)
+        .is_ok_and(|age| age > UNLOCKED_GRACE)
 }
 
 /// Removes the renamed sidecars of `dir` that are not running any more.
@@ -671,7 +766,10 @@ mod macos {
 
     use semver::Version;
 
-    use super::{APP_BUNDLE, BUNDLE_ID, swap};
+    use super::{APP_BUNDLE, BUNDLE_ID, SwapError, swap};
+
+    /// Where the installed app waits in the staging folder while the new one takes its place.
+    const PREVIOUS_APP: &str = "previous.app";
 
     /// The `CFBundleIdentifier` and `CFBundleShortVersionString` of an app.
     pub fn bundle_info(app: &Path) -> Option<(String, String)> {
@@ -766,12 +864,24 @@ mod macos {
                 new_app.as_os_str(),
             ],
         );
-        swap(bundle, &new_app, &stage.path().join("previous.app")).map_err(|e| {
-            format!(
+        match swap(bundle, &new_app, &stage.path().join(PREVIOUS_APP)) {
+            Ok(()) => Ok(()),
+            Err(SwapError::Unchanged(e)) => Err(format!(
                 "Cannot replace {}: {e}. The app was left as it was.",
                 bundle.display()
-            )
-        })
+            )),
+            Err(SwapError::Stranded { error, restore }) => {
+                // The staging folder holds the only copy of the installed app now: it must not be removed.
+                let kept = stage.keep();
+                Err(format!(
+                    "Cannot replace {} ({error}) nor put it back ({restore}). The previous app was kept at {}. Move \
+                     it back to {} to use it again.",
+                    bundle.display(),
+                    kept.join(PREVIOUS_APP).display(),
+                    bundle.display()
+                ))
+            }
+        }
     }
 
     /// Opens `bundle` once this process has ended.
@@ -1085,6 +1195,98 @@ mod tests {
         assert!(swap(&current, &new_app, &aside2).is_err());
         assert_eq!(fs::read_to_string(current.join("version")).unwrap(), "new");
         assert!(!aside2.exists());
+    }
+
+    #[test]
+    fn a_swap_that_cannot_put_the_app_back_keeps_it_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let current = dir.path().join("Doppel for Claude.app");
+        let new_app = dir.path().join("stage").join("Doppel for Claude.app");
+        let aside = dir.path().join("stage").join("previous.app");
+        fs::create_dir_all(&current).unwrap();
+        fs::write(current.join("version"), "old").unwrap();
+        fs::create_dir_all(&new_app).unwrap();
+
+        // The first rename works; the new app and the way back both fail.
+        let calls = Mutex::new(0);
+        let rename = |from: &Path, to: &Path| {
+            let mut n = calls.lock().unwrap();
+            *n += 1;
+            if *n == 1 {
+                fs::rename(from, to)
+            } else {
+                Err(io::Error::other(format!("rename {n} failed")))
+            }
+        };
+        match swap_with(&current, &new_app, &aside, &rename) {
+            Err(SwapError::Stranded { error, restore }) => {
+                assert_eq!(error.to_string(), "rename 2 failed");
+                assert_eq!(restore.to_string(), "rename 3 failed");
+            }
+            other => panic!("expected a stranded app, got {other:?}"),
+        }
+        assert!(!current.exists());
+        assert_eq!(fs::read_to_string(aside.join("version")).unwrap(), "old");
+
+        // When only the new app fails, the old one is back and nothing changed.
+        fs::rename(&aside, &current).unwrap();
+        let calls = Mutex::new(0);
+        let rename = |from: &Path, to: &Path| {
+            let mut n = calls.lock().unwrap();
+            *n += 1;
+            if *n == 2 {
+                Err(io::Error::other("rename 2 failed"))
+            } else {
+                fs::rename(from, to)
+            }
+        };
+        assert!(matches!(
+            swap_with(&current, &new_app, &aside, &rename),
+            Err(SwapError::Unchanged(_))
+        ));
+        assert_eq!(fs::read_to_string(current.join("version")).unwrap(), "old");
+    }
+
+    #[test]
+    fn cleanup_leaves_downloads_in_use_and_removes_the_others() {
+        let base = tempfile::tempdir().unwrap();
+        // A download of an update that is running (in this or another Doppel).
+        let busy = DownloadDir::new_in(base.path()).unwrap();
+        fs::write(
+            busy.path().join("Doppel-for-Claude_0.3.0_x64-setup.exe"),
+            "partial",
+        )
+        .unwrap();
+        // A finished one whose folder stayed (the Windows installer, or a crash): its lock is free.
+        let finished = base.path().join(format!("{TEMP_PREFIX}finished"));
+        fs::create_dir(&finished).unwrap();
+        fs::write(finished.join(IN_USE_FILE), "").unwrap();
+        // One made a moment ago, before its lock file.
+        let fresh = base.path().join(format!("{TEMP_PREFIX}fresh"));
+        fs::create_dir(&fresh).unwrap();
+        // Not ours.
+        let other = base.path().join("something-else");
+        fs::create_dir(&other).unwrap();
+
+        remove_unused_downloads(base.path(), SystemTime::now());
+        assert!(
+            busy.path()
+                .join("Doppel-for-Claude_0.3.0_x64-setup.exe")
+                .exists()
+        );
+        assert!(!finished.exists());
+        assert!(fresh.exists());
+        assert!(other.exists());
+
+        // A day later the folder without a lock file goes too; the busy one still stays.
+        remove_unused_downloads(base.path(), SystemTime::now() + UNLOCKED_GRACE * 2);
+        assert!(!fresh.exists());
+        assert!(busy.path().exists());
+
+        // Once its update ends, the folder is removed with it.
+        let path = busy.path().to_path_buf();
+        drop(busy);
+        assert!(!path.exists());
     }
 
     #[test]
