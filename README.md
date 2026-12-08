@@ -35,6 +35,8 @@ never modifies that original app.
 - Icons: color presets that recolor the Claude star, your own image, and an optional one or two character badge.
 - Delete with or without the login and data, and restore an instance whose data you kept.
 - A guided sign-in for each instance (see [Sign in to an instance](#sign-in-to-an-instance)).
+- Your main Claude app comes first in the grid as a read-only card marked **Official app** (see
+  [The official Claude app](#the-official-claude-app)).
 - `doppel doctor` checks your instances and a few known conflicts.
 - Doppel updates itself from the GitHub releases (see [Updating Doppel](#updating-doppel)).
 - Runs on macOS and Windows 11. Linux is on the [roadmap](#roadmap).
@@ -231,6 +233,18 @@ On Windows there is nothing to set up: you can create instances right away.
 
 ## Using the app
 
+### The official Claude app
+
+The Claude app you installed comes first in the grid, marked **Official app**, with its icon, its version and whether
+it is running. It is there so you can see all your Claude apps in one place and open or quit the main one, like an
+instance. **Open** opens Claude on its own account and data, as the Dock or the Start menu would (on macOS `open -a`
+with no arguments; on Windows its app execution alias, or the package's activation when the alias is off). While
+Claude runs, the button is **Quit** instead, which asks it to quit as its own Quit would.
+
+Doppel never edits, rebuilds, repairs, signs, deletes or re-icons the official app, never signs it in and never gives
+it a data folder. It is not an instance: it does not count toward the 10 instances, and `doppel list` does not show it
+(its version is in the `BASE` column). When Claude is not installed, the welcome screen appears instead.
+
 ### Create an instance
 
 Press **New instance**. Give it a name (up to 40 characters; it becomes the name in Applications and the Dock on macOS,
@@ -339,7 +353,7 @@ Commands:
 
 | Command                                                | What it does                                                                                         |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `doppel list [--json]`                                 | Lists instances with version and status. `--json` is a stable format for scripts.                    |
+| `doppel list [--json]`                                 | Lists instances with version and status. `--json` is a stable format for scripts. The official app is not an instance and is not listed. |
 | `doppel list --kept [--json]`                          | Lists deleted instances whose login and data were kept and that `doppel restore` can bring back.     |
 | `doppel create --name <NAME> [icon] [options]`         | Creates and builds an instance.                                                                      |
 | `doppel edit <INSTANCE> [options]`                     | Renames or re-icons an instance, toggles its update check, sets its Claude Code folder.              |

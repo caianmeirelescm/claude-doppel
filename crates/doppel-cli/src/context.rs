@@ -275,6 +275,15 @@ impl Context {
         Ok(self.platform.launch(instance)?)
     }
 
+    /// Opens the official Claude app on its own profile (or only prints that it would, in dry-run mode).
+    pub fn launch_official(&self, base: &BaseApp) -> Result<()> {
+        if self.dry_run {
+            println!("dry-run: open {}", base.path.display());
+            return Ok(());
+        }
+        Ok(self.platform.launch_official(base)?)
+    }
+
     /// Opens an instance and asks its launcher to skip the update prompt for this one launch (or only prints
     /// that it would, in dry-run mode). For the recovery launch after an accepted update failed: without it the
     /// old launcher would offer the same update again.
@@ -314,6 +323,15 @@ impl Context {
             return Ok(());
         }
         Ok(self.platform.quit_official(base)?)
+    }
+
+    /// Asks the official app at `base` to quit, and only that one (or only prints that it would, in dry-run mode).
+    pub fn quit_base(&self, base: &BaseApp) -> Result<()> {
+        if self.dry_run {
+            println!("dry-run: quit {}", base.path.display());
+            return Ok(());
+        }
+        Ok(self.platform.quit_base(base)?)
     }
 
     /// Posts a desktop notification (or only prints it, in dry-run mode). Failures are ignored: a

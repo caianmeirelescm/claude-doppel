@@ -21,7 +21,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::PWSTR;
 
-use super::package::is_claude_exe;
+use super::package::{claude_exe_family, is_claude_exe};
 
 /// How long a process gets to quit.
 const QUIT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -67,8 +67,17 @@ pub(super) fn profile_of(args: &[OsString]) -> Option<Profile> {
     Some(profile)
 }
 
+/// A main process of Claude.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct MainProcess {
+    pub pid: u32,
+    pub profile: Profile,
+    /// The package family of its executable (the site download or the Microsoft Store).
+    pub family: String,
+}
+
 /// The main processes of Claude, with their profiles. Only executables below `root`, when there is one.
-pub(super) fn main_processes(root: Option<&Path>) -> Vec<(u32, Profile)> {
+pub(super) fn main_processes(root: Option<&Path>) -> Vec<MainProcess> {
     let mut system = System::new();
     let kind = ProcessRefreshKind::nothing()
         .with_exe(UpdateKind::Always)
@@ -100,7 +109,12 @@ pub(super) fn main_processes(root: Option<&Path>) -> Vec<(u32, Profile)> {
             if is_child && profile == Profile::Official {
                 return None;
             }
-            Some((pid.as_u32(), profile))
+            let family = claude_exe_family(process.exe()?)?;
+            Some(MainProcess {
+                pid: pid.as_u32(),
+                profile,
+                family,
+            })
         })
         .collect()
 }
@@ -109,8 +123,20 @@ pub(super) fn main_processes(root: Option<&Path>) -> Vec<(u32, Profile)> {
 pub(super) fn of_data_dir(root: Option<&Path>, data_dir: &Path) -> Vec<u32> {
     main_processes(root)
         .into_iter()
-        .filter(|(_, profile)| matches!(profile, Profile::Dir(dir) if same_dir(dir, data_dir)))
-        .map(|(pid, _)| pid)
+        .filter(|p| matches!(&p.profile, Profile::Dir(dir) if same_dir(dir, data_dir)))
+        .map(|p| p.pid)
+        .collect()
+}
+
+/// The processes of `processes` on the official profile; of `family` only, when one is given.
+pub(super) fn official_of(processes: Vec<MainProcess>, family: Option<&str>) -> Vec<u32> {
+    processes
+        .into_iter()
+        .filter(|p| {
+            p.profile == Profile::Official
+                && family.is_none_or(|f| p.family.eq_ignore_ascii_case(f))
+        })
+        .map(|p| p.pid)
         .collect()
 }
 
@@ -252,6 +278,32 @@ mod tests {
 
     fn profile(args: &[&str]) -> Option<Profile> {
         profile_of(&args.iter().map(OsString::from).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn the_official_processes_can_be_limited_to_one_edition() {
+        const SITE: &str = "Claude_pzs8sxrjxfjjc";
+        const STORE: &str = "AnthropicPBC.Claude_fnn82j28hfe8t";
+        let main = |pid, profile, family: &str| MainProcess {
+            pid,
+            profile,
+            family: family.to_owned(),
+        };
+        let all = || {
+            vec![
+                main(1, Profile::Official, SITE),
+                main(2, Profile::Official, STORE),
+                main(3, Profile::Dir(PathBuf::from(r"C:\data\work")), STORE),
+            ]
+        };
+        // Sign-in closes every official app; an instance is never one.
+        assert_eq!(official_of(all(), None), [1, 2]);
+        // The card closes only the edition it shows, whatever the case of the family.
+        assert_eq!(official_of(all(), Some(STORE)), [2]);
+        assert_eq!(official_of(all(), Some(&SITE.to_uppercase())), [1]);
+        // Only the other edition runs: the shown one is not running.
+        let only_site = vec![main(1, Profile::Official, SITE)];
+        assert!(official_of(only_site, Some(STORE)).is_empty());
     }
 
     #[test]

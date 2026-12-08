@@ -107,6 +107,18 @@ const base = {
     tileHint: "or import an existing copy of Claude",
   },
 
+  official: {
+    tag: "Official app",
+    version: (v: string) => `Claude ${v}`,
+    note: "Your main Claude app, with its own account. Doppel only opens or quits it and never changes it.",
+    open: "Open",
+    openTooltip: "Opens Claude with its own account and data.",
+    quit: "Quit",
+    quitTooltip: "Asks Claude to quit, as its own Quit does.",
+    label: (name: string) => `${name}, official app`,
+    actions: (name: string) => `Actions for ${name}, official app`,
+  },
+
   card: {
     builtFrom: (v: string | null) =>
       v ? `Built from Claude ${v}` : "Built from an unknown Claude version",

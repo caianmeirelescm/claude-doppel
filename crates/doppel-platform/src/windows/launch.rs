@@ -38,6 +38,15 @@ pub struct Start {
 }
 
 impl Start {
+    /// How the official app is started: no arguments at all, so it opens on its own profile, as from the Start menu.
+    #[must_use]
+    pub fn official() -> Self {
+        Self {
+            args: Vec::new(),
+            config_dir: None,
+        }
+    }
+
     /// The arguments for `data_dir`, plus those of the caller. A data folder among them is dropped: the instance's
     /// own must be the one that counts (the last one wins in Chromium). What follows `--` is passed on as it is.
     #[must_use]
@@ -115,8 +124,25 @@ pub(super) fn claude(local: &Path, package: &Package, start: &Start) -> Result<(
             "its app execution alias does not work ({why}), and an instance with its own Claude Code folder needs it. Switch \"Claude\" on in Settings > Apps > Advanced app settings > App execution aliases."
         )));
     }
+    activate(package, &start.args).map_err(|e| failed(format!("{why}; {e}")))
+}
+
+/// Opens the official app: through its alias, or the activation manager, with no arguments. Never through its
+/// executable: started outside its package, Claude would not get the package's identity, and with it neither the
+/// folders Windows redirects for it nor its own profile.
+pub(super) fn official(local: &Path, package: &Package) -> Result<()> {
+    let start = Start::official();
+    let Err(why) = run(&alias(local, package), &start) else {
+        return Ok(());
+    };
+    activate(package, &start.args)
+        .map_err(|e| Error::Platform(format!("cannot open Claude: {why}; {e}")))
+}
+
+/// Asks Windows to start the app of the package, as the Start menu does. It cannot pass an environment.
+fn activate(package: &Package, args: &[OsString]) -> windows::core::Result<()> {
     let app_id = HSTRING::from(format!("{}!Claude", package.family));
-    let arguments = HSTRING::from(join_args(&start.args));
+    let arguments = HSTRING::from(join_args(args));
     with_com(|| {
         // SAFETY: plain COM use on a thread with COM initialized; the strings outlive the call.
         unsafe {
@@ -126,7 +152,6 @@ pub(super) fn claude(local: &Path, package: &Package, start: &Start) -> Result<(
         }
     })
     .map(drop)
-    .map_err(|e| failed(format!("{why}; {e}")))
 }
 
 /// One command line for `args`, quoted by the rules of `CommandLineToArgvW`.
@@ -195,6 +220,14 @@ mod tests {
             args(&["--flag", "--", "--user-data-dir=y"]),
             [own, "--flag", "--", "--user-data-dir=y"]
         );
+    }
+
+    #[test]
+    fn the_official_app_gets_no_arguments() {
+        let start = Start::official();
+        assert!(start.args.is_empty());
+        assert_eq!(start.config_dir, None);
+        assert_eq!(join_args(&start.args), OsString::new());
     }
 
     #[test]

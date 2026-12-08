@@ -104,6 +104,30 @@ impl Platform for Fake {
             .push(format!("launch {}", instance.name));
         Ok(())
     }
+    fn quit_official(&self, base: &BaseApp) -> CoreResult<()> {
+        self.log
+            .lock()
+            .unwrap()
+            .events
+            .push(format!("quit every official {}", base.path.display()));
+        Ok(())
+    }
+    fn quit_base(&self, base: &BaseApp) -> CoreResult<()> {
+        self.log
+            .lock()
+            .unwrap()
+            .events
+            .push(format!("quit official {}", base.path.display()));
+        Ok(())
+    }
+    fn launch_official(&self, base: &BaseApp) -> CoreResult<()> {
+        self.log
+            .lock()
+            .unwrap()
+            .events
+            .push(format!("launch official {}", base.path.display()));
+        Ok(())
+    }
     fn signing_identities(&self) -> CoreResult<Vec<SigningIdentity>> {
         Ok(self.log.lock().unwrap().identities.clone())
     }

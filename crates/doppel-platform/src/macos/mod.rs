@@ -393,6 +393,11 @@ impl Platform for MacPlatform {
         process::open_app(&instance.app_path)
     }
 
+    fn launch_official(&self, base: &BaseApp) -> Result<()> {
+        // `open -a <app>` and nothing else: no `--args`, no `--env`, so Claude uses its own profile.
+        process::open_app(&base.path)
+    }
+
     fn launch_skipping_update_check(&self, instance: &Instance) -> Result<()> {
         process::open_app_with_env(&instance.app_path, &[("DOPPEL_SKIP_UPDATE_CHECK", "1")])
     }

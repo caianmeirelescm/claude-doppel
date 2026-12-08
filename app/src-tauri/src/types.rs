@@ -78,6 +78,20 @@ pub struct InstanceView {
     pub running: bool,
 }
 
+/// The installed official Claude app, shown read-only next to the instances. Doppel only opens it: it never
+/// changes, rebuilds, signs or deletes it, and it does not count toward the instance limit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OfficialApp {
+    /// Display name (`Claude`).
+    pub name: String,
+    /// Where the app is (the `.app` bundle, or the package folder on Windows).
+    pub path: PathBuf,
+    /// Its version.
+    pub version: String,
+    /// Whether it is running right now (best effort).
+    pub running: bool,
+}
+
 /// The answer of `list_instances`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct InstanceList {
@@ -85,6 +99,8 @@ pub struct InstanceList {
     pub base_version: Option<String>,
     /// Maximum number of instances.
     pub max_instances: usize,
+    /// The official app, when it is installed. Not an instance: it is not in `instances`.
+    pub official: Option<OfficialApp>,
     /// The instances, in creation order.
     pub instances: Vec<InstanceView>,
 }

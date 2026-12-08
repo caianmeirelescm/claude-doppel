@@ -93,6 +93,8 @@ export class AppStore {
   signingError = $state<string | null>(null);
   /** Rendered icons (data URLs) by spec; shared by the cards and the editor. */
   icons = $state<Record<string, string>>({});
+  /** The icon of the official app (a data URL); `null` until it is read, or when it cannot be. */
+  officialIcon = $state<string | null>(null);
   /** What the last check for a newer Doppel found; `null` until one succeeded. */
   update = $state<UpdateCheck | null>(null);
   /** A check for a newer Doppel is running. */
@@ -114,11 +116,18 @@ export class AppStore {
   /** How long to wait after the next failure of an icon. */
   private iconRetryDelays = new SvelteMap<string, number>();
   private toastId = 0;
+  /** Which install of the official app `officialIcon` belongs to (path and version). */
+  private officialIconKey: string | null = null;
+  /** After the official icon failed: when to try again, and how long to wait after the next failure. */
+  private officialIconRetryAt = 0;
+  private officialIconDelay = ICON_RETRY_FIRST_MS;
   private disposed = false;
 
   // ---- derived ----------------------------------------------------------------------------------
 
   instances = $derived(this.list?.instances ?? []);
+  /** The installed official Claude app: read-only, not an instance, outside the limit. */
+  official = $derived(this.list?.official ?? null);
   /** A newer Doppel for Claude was found. */
   updateAvailable = $derived(this.update?.available === true);
   outdated = $derived(this.instances.filter((i) => i.status === "outdated"));
@@ -317,6 +326,37 @@ export class AppStore {
       this.iconRetryDelays.set(key, Math.min(delay * 2, ICON_RETRY_MAX_MS));
     } finally {
       this.pendingIcons.delete(key);
+    }
+  }
+
+  /**
+   * Reads the icon of the official app once per install (a new version may bring a new icon). Like an instance
+   * icon, a failure is tried again later, after growing waits; the card asks again on every refresh of the list.
+   */
+  async ensureOfficialIcon(now = Date.now()): Promise<void> {
+    const official = this.official;
+    if (!official) return;
+    const key = `${official.path}
+${official.version}`;
+    if (this.officialIconKey === key || now < this.officialIconRetryAt) return;
+    this.officialIconKey = key;
+    try {
+      const png = await api.officialIcon();
+      if (this.officialIconKey === key) {
+        this.officialIcon = `data:image/png;base64,${png}`;
+        this.officialIconRetryAt = 0;
+        this.officialIconDelay = ICON_RETRY_FIRST_MS;
+      }
+    } catch {
+      if (this.officialIconKey === key) {
+        this.officialIcon = null;
+        this.officialIconKey = null;
+        this.officialIconRetryAt = Date.now() + this.officialIconDelay;
+        this.officialIconDelay = Math.min(
+          this.officialIconDelay * 2,
+          ICON_RETRY_MAX_MS,
+        );
+      }
     }
   }
 
@@ -526,6 +566,26 @@ export class AppStore {
   async open(instance: InstanceView): Promise<void> {
     try {
       await api.openInstance(instance.id);
+      await this.refreshLists();
+    } catch (e) {
+      this.toast("error", errorText(api.toApiError(e)));
+    }
+  }
+
+  /** Opens the official Claude app (or brings it to the front). Doppel offers nothing else for it. */
+  async openOfficial(): Promise<void> {
+    try {
+      await api.openOfficialApp();
+      await this.refreshLists();
+    } catch (e) {
+      this.toast("error", errorText(api.toApiError(e)));
+    }
+  }
+
+  async quitOfficial(): Promise<void> {
+    try {
+      await api.quitOfficialApp();
+      this.toast("info", strings.toast.quit(this.official?.name ?? "Claude"));
       await this.refreshLists();
     } catch (e) {
       this.toast("error", errorText(api.toApiError(e)));

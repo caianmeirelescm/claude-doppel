@@ -10,8 +10,9 @@
 //   no-signing       like the default, but the "Doppel Local Signing" certificate does not exist yet
 //   untrusted        the certificate exists but macOS does not trust it for code signing yet
 //   expiring         the certificate expires in a few weeks
-//   update           a newer Doppel for Claude is released and can be installed from About
+//   update           a newer Doppel for Claude is released and can be installed from Settings
 //   update-manual    a newer Doppel is released, but this copy cannot replace itself (a development build)
+//   official-running like the default, with the official Claude app running
 
 import type {
   ApiError,
@@ -57,7 +58,8 @@ export type Scenario =
   | "untrusted"
   | "expiring"
   | "update"
-  | "update-manual";
+  | "update-manual"
+  | "official-running";
 
 export type PickKind = "image" | "claude-app" | "copy" | "folder";
 
@@ -71,6 +73,7 @@ const SCENARIOS: readonly Scenario[] = [
   "expiring",
   "update",
   "update-manual",
+  "official-running",
 ];
 
 /** The version of Doppel the mock runs, and the one its "newer release" has. */
@@ -250,6 +253,8 @@ export interface MockControl {
   holdPreview: Promise<void> | null;
   /** How many of the next `preview_icon` calls fail (a slow first start, for example). */
   failPreviews: number;
+  /** How many of the next `official_icon` calls fail. */
+  failOfficialIcons: number;
   /** What `~/.local/bin/doppel` is at the start (`reset` puts it back to not installed). */
   cliLink: CliLinkState;
   /** Whether `~/.local/bin` is on the PATH. */
@@ -293,6 +298,8 @@ class MockBackend {
   readonly control: MockControl;
   private listeners = new Map<string, Set<Listener>>();
   private claude: { path: string; version: string } | null = null;
+  /** Whether the official app runs (it is not an instance: Doppel only opens it and asks it to quit). */
+  private officialRunning = false;
   private baseError: string | null = null;
   private windows = onWindows;
   private instances: InstanceView[] = [];
@@ -322,6 +329,7 @@ class MockBackend {
       holdSetup: null,
       holdPreview: null,
       failPreviews: 0,
+      failOfficialIcons: 0,
       running: null,
       cliLink: { state: "not_installed" },
       cliOnPath: true,
@@ -348,6 +356,7 @@ class MockBackend {
     this.control.holdSetup = null;
     this.control.holdPreview = null;
     this.control.failPreviews = 0;
+    this.control.failOfficialIcons = 0;
     this.control.running = null;
     this.control.cliLink = { state: "not_installed" };
     this.control.cliOnPath = true;
@@ -359,6 +368,7 @@ class MockBackend {
     this.control.holdUpdate = null;
     this.control.restarted = false;
     this.baseError = null;
+    this.officialRunning = scenario === "official-running";
     this.claude =
       scenario === "claude-missing"
         ? null
@@ -540,6 +550,25 @@ class MockBackend {
         return this.status();
       case "list_instances":
         return this.list();
+      case "open_official_app":
+        if (!this.claude)
+          throw err("claude_missing", "Claude Desktop is not installed.");
+        this.officialRunning = true;
+        return undefined;
+      case "quit_official_app":
+        if (!this.claude)
+          throw err("claude_missing", "Claude Desktop is not installed.");
+        this.officialRunning = false;
+        return undefined;
+      case "official_icon":
+        if (!this.claude)
+          throw err("claude_missing", "Claude Desktop is not installed.");
+        if (this.control.failOfficialIcons > 0) {
+          this.control.failOfficialIcons -= 1;
+          throw err("failed", "The icon could not be read.");
+        }
+        // The stand-in sparkle in its default colors: what the installed app's own icon looks like here.
+        return drawIcon({ type: "preset", bg: "#FAF9F5", star: "#D97757" });
       case "create_instance":
         return this.create(args.req as CreateInstanceRequest);
       case "edit_instance":
@@ -785,8 +814,21 @@ class MockBackend {
     return {
       base_version: this.claude?.version ?? null,
       max_instances: this.settings.max_instances,
+      official: this.claude
+        ? {
+            name: "Claude",
+            path: this.claude.path,
+            version: this.claude.version,
+            running: this.officialRunning,
+          }
+        : null,
       instances: this.instances.map((i) => ({ ...i })),
     };
+  }
+
+  /** Test/demo control: the official app was opened or quit outside Doppel. */
+  setOfficialRunning(running: boolean): void {
+    this.officialRunning = running;
   }
 
   /** Test/demo control: an app was opened or quit outside Doppel. */
