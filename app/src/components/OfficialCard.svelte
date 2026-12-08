@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The installed official Claude app, read-only: Doppel shows it and opens it, and offers nothing that would
-  // change it (no edit, rebuild, repair, delete, sign-in or icon). It is not an instance and takes no slot.
+  // The installed official Claude app, read-only: Doppel shows it, opens it and asks it to quit, and offers nothing
+  // that would change it (no edit, rebuild, repair, delete, sign-in or icon). It is not an instance and takes no slot.
   import type { OfficialApp } from "../lib/api";
   import { useStore } from "../lib/store.svelte";
   import { strings } from "../lib/strings";
@@ -47,14 +47,25 @@
   </div>
 
   <div class="actions" role="group" aria-label={t.actions(official.name)}>
-    <button
-      type="button"
-      class="btn"
-      title={official.running ? t.showTooltip : t.openTooltip}
-      onclick={() => store.openOfficial()}
-    >
-      <Icon name="play" size={14} />{t.open}
-    </button>
+    {#if official.running}
+      <button
+        type="button"
+        class="btn"
+        title={t.quitTooltip}
+        onclick={() => store.quitOfficial()}
+      >
+        <Icon name="stop" size={14} />{t.quit}
+      </button>
+    {:else}
+      <button
+        type="button"
+        class="btn"
+        title={t.openTooltip}
+        onclick={() => store.openOfficial()}
+      >
+        <Icon name="play" size={14} />{t.open}
+      </button>
+    {/if}
   </div>
 </article>
 

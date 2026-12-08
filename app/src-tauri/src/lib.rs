@@ -73,6 +73,7 @@ pub fn run() {
             commands::get_status,
             commands::list_instances,
             commands::open_official_app,
+            commands::quit_official_app,
             commands::official_icon,
             commands::create_instance,
             commands::edit_instance,

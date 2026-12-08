@@ -96,6 +96,12 @@ pub async fn open_official_app(state: State<'_, AppState>) -> ApiResult<()> {
     with_context(state.inner(), service::open_official).await
 }
 
+/// Asks the official Claude app to quit, as its own Quit would.
+#[tauri::command]
+pub async fn quit_official_app(state: State<'_, AppState>) -> ApiResult<()> {
+    with_context(state.inner(), service::quit_official).await
+}
+
 /// The icon of the official Claude app as it is: a PNG, base64 without the `data:` prefix.
 #[tauri::command]
 pub async fn official_icon(state: State<'_, AppState>) -> ApiResult<String> {

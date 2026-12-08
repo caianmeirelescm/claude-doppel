@@ -8,9 +8,9 @@ project uses [Semantic Versioning](https://semver.org).
 ### Added
 
 - The official Claude app comes first in the grid as a read-only card marked **Official app**, with its icon, version
-  and running state, on macOS and Windows. Its only action is **Open**, which starts it on its own profile (no data
-  folder, no arguments). It is never changed, does not count toward the instance limit, and `doppel list` still lists
-  only instances.
+  and running state, on macOS and Windows. Like an instance card, it offers **Open**, which starts it on its own
+  profile (no data folder, no arguments), or **Quit** while it runs. It is never changed, does not count toward the
+  instance limit, and `doppel list` still lists only instances.
 
 ## [0.3.0] — 2026-12-07
 

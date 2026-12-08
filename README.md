@@ -236,10 +236,10 @@ On Windows there is nothing to set up: you can create instances right away.
 ### The official Claude app
 
 The Claude app you installed comes first in the grid, marked **Official app**, with its icon, its version and whether
-it is running. It is there so you can see all your Claude apps in one place and open the main one. The only action is
-**Open**: it opens Claude on its own account and data, as the Dock or the Start menu would (on macOS `open -a` with no
-arguments; on Windows its app execution alias, or the package's activation when the alias is off). When Claude is
-already open, it comes to the front.
+it is running. It is there so you can see all your Claude apps in one place and open or quit the main one, like an
+instance. **Open** opens Claude on its own account and data, as the Dock or the Start menu would (on macOS `open -a`
+with no arguments; on Windows its app execution alias, or the package's activation when the alias is off). While
+Claude runs, the button is **Quit** instead, which asks it to quit as its own Quit would.
 
 Doppel never edits, rebuilds, repairs, signs, deletes or re-icons the official app, never signs it in and never gives
 it a data folder. It is not an instance: it does not count toward the 10 instances, and `doppel list` does not show it

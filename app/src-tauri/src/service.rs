@@ -215,6 +215,14 @@ pub fn open_official(ctx: &Context) -> ApiResult<()> {
     Ok(())
 }
 
+/// Asks the official Claude app to quit, as its own Quit would: unsaved work is its to handle. Nothing about it is
+/// changed.
+pub fn quit_official(ctx: &Context) -> ApiResult<()> {
+    let base = ctx.require_base()?;
+    ctx.quit_official(&base)?;
+    Ok(())
+}
+
 fn instance_view(ctx: &Context, id: &str) -> ApiResult<InstanceView> {
     let entry = list::list(ctx)?
         .entries
@@ -1004,6 +1012,26 @@ mod tests {
         );
         // Nothing about it was recorded as an instance.
         assert_eq!(status(&env.ctx()).unwrap().instance_count, 1);
+    }
+
+    #[test]
+    fn quitting_the_official_app_goes_to_the_backend_and_never_quits_an_instance() {
+        let env = Env::new();
+        made(&env, "Work");
+        env.log.lock().unwrap().events.clear();
+        quit_official(&env.ctx()).unwrap();
+        assert_eq!(
+            env.events(),
+            [format!("quit official {}", env.claude.display())]
+        );
+    }
+
+    #[test]
+    fn without_claude_there_is_no_official_app_to_quit() {
+        let env = Env::with_base(None);
+        let error = quit_official(&env.ctx()).unwrap_err();
+        assert_eq!(error.code, ErrorCode::ClaudeMissing);
+        assert!(env.events().is_empty(), "{:?}", env.events());
     }
 
     #[test]

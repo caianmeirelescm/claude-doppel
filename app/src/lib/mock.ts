@@ -294,7 +294,7 @@ class MockBackend {
   readonly control: MockControl;
   private listeners = new Map<string, Set<Listener>>();
   private claude: { path: string; version: string } | null = null;
-  /** Whether the official app runs (it is not an instance: `open_official_app` is all Doppel does to it). */
+  /** Whether the official app runs (it is not an instance: Doppel only opens it and asks it to quit). */
   private officialRunning = false;
   private baseError: string | null = null;
   private windows = onWindows;
@@ -546,6 +546,11 @@ class MockBackend {
         if (!this.claude)
           throw err("claude_missing", "Claude Desktop is not installed.");
         this.officialRunning = true;
+        return undefined;
+      case "quit_official_app":
+        if (!this.claude)
+          throw err("claude_missing", "Claude Desktop is not installed.");
+        this.officialRunning = false;
         return undefined;
       case "official_icon":
         if (!this.claude)

@@ -110,10 +110,11 @@ const base = {
   official: {
     tag: "Official app",
     version: (v: string) => `Claude ${v}`,
-    note: "Your main Claude app, with its own account. Doppel only opens it and never changes it.",
+    note: "Your main Claude app, with its own account. Doppel only opens or quits it and never changes it.",
     open: "Open",
     openTooltip: "Opens Claude with its own account and data.",
-    showTooltip: "Claude is open. Brings it to the front.",
+    quit: "Quit",
+    quitTooltip: "Asks Claude to quit, as its own Quit does.",
     label: (name: string) => `${name}, official app`,
     actions: (name: string) => `Actions for ${name}, official app`,
   },

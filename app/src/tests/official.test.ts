@@ -45,7 +45,6 @@ describe("the official Claude app", () => {
       /Repair/,
       /Update/,
       /Sign in/,
-      /Quit/,
     ])
       expect(inside.queryByRole("button", { name })).not.toBeInTheDocument();
   });
@@ -84,15 +83,41 @@ describe("the official Claude app", () => {
     ).toEqual({});
   });
 
-  it("shows when it is running, and still only offers Open", async () => {
+  it("offers Quit while it runs, like an instance, and only that", async () => {
     mock.reset("official-running");
     renderApp();
     await instancesScreen();
     const inside = within(await officialCard());
     expect(inside.getByText("Running")).toBeInTheDocument();
-    const open = inside.getByRole("button", { name: "Open" });
-    expect(open).toHaveAttribute("title", expect.stringContaining("front"));
-    expect(inside.getAllByRole("button")).toHaveLength(1);
+    expect(
+      inside.getAllByRole("button").map((b) => b.textContent?.trim()),
+    ).toEqual(["Quit"]);
+  });
+
+  it("quits with its own command and nothing else", async () => {
+    mock.reset("official-running");
+    const { user } = renderApp();
+    await instancesScreen();
+    const official = await officialCard();
+    mock.calls.length = 0;
+
+    await user.click(within(official).getByRole("button", { name: "Quit" }));
+
+    expect(
+      await screen.findByText("Claude was asked to quit."),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(official).getByRole("button", { name: "Open" }),
+      ).toBeInTheDocument(),
+    );
+    expect(within(official).queryByText("Running")).not.toBeInTheDocument();
+    const sent = mock.calls.map((c) => c.command);
+    expect(sent).toContain("quit_official_app");
+    expect(sent.filter((c) => CHANGING.includes(c))).toEqual([]);
+    expect(
+      mock.calls.find((c) => c.command === "quit_official_app")?.args,
+    ).toEqual({});
   });
 
   it("follows a change outside Doppel", async () => {

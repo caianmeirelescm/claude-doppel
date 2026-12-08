@@ -106,7 +106,8 @@ strip. The toolbar scrolls with the content and fades the content out under it (
   action is not announced twice.
 - The official Claude app's card (`OfficialCard.svelte`) is the same opaque card as an instance, first in the grid.
   It is told apart by an **outlined** "Official app" tag (`--text-2` text and a `--text-3` rim on `--surface`), so it
-  never reads as a status, which are filled chips; its only action is a plain **Open** button. In Windows contrast
+  never reads as a status, which are filled chips; its only action is a plain **Open** button, or **Quit** while it
+  runs, as on an instance card. In Windows contrast
   themes (`forced-colors`) the outline stays, and the filled "Running" chip gets a `CanvasText` border.
 - Measured contrast (`PUPPETEER_DIR=... node scripts/contrast.mjs`, rendered pixels in the browser fallback):
   sidebar labels 11.2:1 selected and 13.7:1 unselected in light, 9.7:1 and 13.3:1 in dark; toolbar "Update all

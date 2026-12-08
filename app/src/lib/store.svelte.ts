@@ -546,6 +546,16 @@ ${official.version}`;
     }
   }
 
+  async quitOfficial(): Promise<void> {
+    try {
+      await api.quitOfficialApp();
+      this.toast("info", strings.toast.quit(this.official?.name ?? "Claude"));
+      await this.refreshLists();
+    } catch (e) {
+      this.toast("error", errorText(api.toApiError(e)));
+    }
+  }
+
   async quit(instance: InstanceView): Promise<void> {
     try {
       await api.quitInstance(instance.id);

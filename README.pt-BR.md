@@ -248,10 +248,10 @@ No Windows não há nada para configurar: você já pode criar instâncias.
 ### O app oficial do Claude
 
 O Claude que você instalou aparece primeiro no grid, marcado **Official app**, com o ícone, a versão e se está aberto.
-Ele está ali para você ver todos os seus apps do Claude num só lugar e abrir o principal. A única ação é **Open**: ela
-abre o Claude na própria conta e nos próprios dados, como o Dock ou o menu Iniciar abririam (no macOS, `open -a` sem
-argumentos; no Windows, o alias de execução do app, ou a ativação do pacote quando o alias está desligado). Se o
-Claude já estiver aberto, ele vem para a frente.
+Ele está ali para você ver todos os seus apps do Claude num só lugar e abrir ou fechar o principal, como uma instância.
+**Open** abre o Claude na própria conta e nos próprios dados, como o Dock ou o menu Iniciar abririam (no macOS, `open -a`
+sem argumentos; no Windows, o alias de execução do app, ou a ativação do pacote quando o alias está desligado).
+Enquanto o Claude está aberto, o botão vira **Quit**, que pede para ele fechar como o próprio Sair dele faria.
 
 O Doppel nunca edita, reconstrói, repara, assina, exclui ou troca o ícone do app oficial, nunca faz login nele e nunca
 lhe passa uma pasta de dados. Ele não é uma instância: não conta para o limite de 10 instâncias e o `doppel list` não o
