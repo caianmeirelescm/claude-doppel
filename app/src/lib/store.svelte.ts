@@ -2,7 +2,7 @@
 // the components through a Svelte context, so tests can mount the app with a fresh store every time.
 
 import { getContext, setContext } from "svelte";
-import { SvelteSet } from "svelte/reactivity";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 
 import * as api from "./api";
@@ -27,6 +27,9 @@ import { strings } from "./strings";
 
 /** How often the instance list is refreshed while the window is visible. */
 const REFRESH_INTERVAL_MS = 4000;
+/** After an icon fails to render, how long until it is tried again; the wait doubles up to the maximum. */
+const ICON_RETRY_FIRST_MS = REFRESH_INTERVAL_MS;
+const ICON_RETRY_MAX_MS = 60_000;
 
 export type View = "instances" | "settings" | "about";
 export type BuildKind =
@@ -108,10 +111,16 @@ export class AppStore {
   private unlisten: UnlistenFn[] = [];
   private poll: ReturnType<typeof setInterval> | undefined;
   private pendingIcons = new SvelteSet<string>();
-  private failedIcons = new SvelteSet<string>();
+  /** Icons whose rendering failed, and when to try again. Removing a key makes its components ask again. */
+  private failedIcons = new SvelteMap<string, number>();
+  /** How long to wait after the next failure of an icon. */
+  private iconRetryDelays = new SvelteMap<string, number>();
   private toastId = 0;
   /** Which install of the official app `officialIcon` belongs to (path and version). */
   private officialIconKey: string | null = null;
+  /** After the official icon failed: when to try again, and how long to wait after the next failure. */
+  private officialIconRetryAt = 0;
+  private officialIconDelay = ICON_RETRY_FIRST_MS;
   private disposed = false;
 
   // ---- derived ----------------------------------------------------------------------------------
@@ -203,6 +212,7 @@ export class AppStore {
   private async refreshQuietly(): Promise<void> {
     if (this.busy || this.disposed || document.visibilityState === "hidden")
       return;
+    this.retryFailedIcons();
     await this.refreshLists();
   }
 
@@ -294,7 +304,10 @@ export class AppStore {
     return this.icons[iconKey(spec)];
   }
 
-  /** Renders the icon (once per spec) and caches it. */
+  /**
+   * Renders the icon (once per spec) and caches it. A failure is not final: a slow first start, for example, can
+   * make it fail once. The icon is tried again later (see `retryFailedIcons`).
+   */
   async ensureIcon(spec: IconSpec): Promise<void> {
     const key = iconKey(spec);
     if (
@@ -306,28 +319,51 @@ export class AppStore {
     this.pendingIcons.add(key);
     try {
       this.icons[key] = await api.previewDataUrl(spec);
+      this.iconRetryDelays.delete(key);
     } catch {
-      this.failedIcons.add(key);
+      const delay = this.iconRetryDelays.get(key) ?? ICON_RETRY_FIRST_MS;
+      this.failedIcons.set(key, Date.now() + delay);
+      this.iconRetryDelays.set(key, Math.min(delay * 2, ICON_RETRY_MAX_MS));
     } finally {
       this.pendingIcons.delete(key);
     }
   }
 
-  /** Reads the icon of the official app once per install (a new version may bring a new icon). */
-  async ensureOfficialIcon(): Promise<void> {
+  /**
+   * Reads the icon of the official app once per install (a new version may bring a new icon). Like an instance
+   * icon, a failure is tried again later, after growing waits; the card asks again on every refresh of the list.
+   */
+  async ensureOfficialIcon(now = Date.now()): Promise<void> {
     const official = this.official;
     if (!official) return;
     const key = `${official.path}
 ${official.version}`;
-    if (this.officialIconKey === key) return;
+    if (this.officialIconKey === key || now < this.officialIconRetryAt) return;
     this.officialIconKey = key;
     try {
       const png = await api.officialIcon();
-      if (this.officialIconKey === key)
+      if (this.officialIconKey === key) {
         this.officialIcon = `data:image/png;base64,${png}`;
+        this.officialIconRetryAt = 0;
+        this.officialIconDelay = ICON_RETRY_FIRST_MS;
+      }
     } catch {
-      if (this.officialIconKey === key) this.officialIcon = null;
+      if (this.officialIconKey === key) {
+        this.officialIcon = null;
+        this.officialIconKey = null;
+        this.officialIconRetryAt = Date.now() + this.officialIconDelay;
+        this.officialIconDelay = Math.min(
+          this.officialIconDelay * 2,
+          ICON_RETRY_MAX_MS,
+        );
+      }
     }
+  }
+
+  /** Forgets the failures whose wait is over, so the icons showing them are rendered again. */
+  private retryFailedIcons(now = Date.now()): void {
+    for (const [key, retryAt] of this.failedIcons)
+      if (retryAt <= now) this.failedIcons.delete(key);
   }
 
   // ---- builds -----------------------------------------------------------------------------------

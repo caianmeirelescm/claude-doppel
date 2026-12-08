@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { mock } from "../lib/mock";
 import { instancesScreen, renderApp } from "./helpers";
@@ -20,6 +20,10 @@ const CHANGING = [
   "quit_instance",
   "preview_icon",
 ];
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("the official Claude app", () => {
   it("comes first in the grid, marked and read-only", async () => {
@@ -62,6 +66,33 @@ describe("the official Claude app", () => {
     expect(
       mock.calls.filter((c) => c.command === "official_icon"),
     ).toHaveLength(1);
+  });
+
+  it("reads its icon again after a failure, once the wait is over", async () => {
+    mock.control.failOfficialIcons = 1;
+    renderApp();
+    await instancesScreen();
+    const official = await officialCard();
+    const reads = () =>
+      mock.calls.filter((c) => c.command === "official_icon").length;
+    await waitFor(() => expect(reads()).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(official.querySelector("img")).toBeNull();
+
+    // Too early: the next refresh does not ask again.
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(reads()).toBe(1);
+
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5_000);
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() =>
+      expect(official.querySelector("img")).toHaveAttribute(
+        "src",
+        expect.stringMatching(/^data:image\/png;base64,/),
+      ),
+    );
+    expect(reads()).toBe(2);
   });
 
   it("opens with its own command and nothing else", async () => {
