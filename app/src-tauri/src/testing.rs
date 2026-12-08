@@ -109,6 +109,14 @@ impl Platform for Fake {
             .lock()
             .unwrap()
             .events
+            .push(format!("quit every official {}", base.path.display()));
+        Ok(())
+    }
+    fn quit_base(&self, base: &BaseApp) -> CoreResult<()> {
+        self.log
+            .lock()
+            .unwrap()
+            .events
             .push(format!("quit official {}", base.path.display()));
         Ok(())
     }

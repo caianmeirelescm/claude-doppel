@@ -233,12 +233,18 @@ impl WindowsPlatform {
         process::of_data_dir(self.test_root.as_deref(), &instance.data_dir)
     }
 
-    fn official_processes(&self) -> Vec<u32> {
-        process::main_processes(self.test_root.as_deref())
-            .into_iter()
-            .filter(|(_, profile)| *profile == process::Profile::Official)
-            .map(|(pid, _)| pid)
-            .collect()
+    /// The main processes of the official app on its own profile: of `family` only, or of either edition.
+    fn official_processes(&self, family: Option<&str>) -> Vec<u32> {
+        process::official_of(process::main_processes(self.test_root.as_deref()), family)
+    }
+
+    fn quit_official_processes(&self, family: Option<&str>) -> Result<()> {
+        process::quit(
+            &self.official_processes(family),
+            QuitMode::Ask,
+            "Claude",
+            || self.official_processes(family),
+        )
     }
 
     fn check_data_dir(&self, data_dir: &Path) -> Result<()> {
@@ -610,13 +616,23 @@ impl Platform for WindowsPlatform {
     }
 
     fn is_official_running(&self, _base: &BaseApp) -> Result<bool> {
-        Ok(!self.official_processes().is_empty())
+        Ok(!self.official_processes(None).is_empty())
     }
 
     fn quit_official(&self, _base: &BaseApp) -> Result<()> {
-        process::quit(&self.official_processes(), QuitMode::Ask, "Claude", || {
-            self.official_processes()
-        })
+        self.quit_official_processes(None)
+    }
+
+    // The site download and the Microsoft Store edition can both be installed: the card shows and quits only the
+    // edition at `base`.
+    fn is_base_running(&self, base: &BaseApp) -> Result<bool> {
+        Ok(!self
+            .official_processes(base.package_family.as_deref())
+            .is_empty())
+    }
+
+    fn quit_base(&self, base: &BaseApp) -> Result<()> {
+        self.quit_official_processes(base.package_family.as_deref())
     }
 
     fn login_mode(&self) -> LoginMode {

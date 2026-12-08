@@ -202,7 +202,7 @@ pub fn list_instances(ctx: &Context) -> ApiResult<InstanceList> {
 fn official_app(ctx: &Context, base: BaseApp) -> OfficialApp {
     OfficialApp {
         name: OFFICIAL_APP_NAME.to_owned(),
-        running: ctx.platform().is_official_running(&base).unwrap_or(false),
+        running: ctx.platform().is_base_running(&base).unwrap_or(false),
         version: base.version.to_string(),
         path: base.path,
     }
@@ -215,11 +215,11 @@ pub fn open_official(ctx: &Context) -> ApiResult<()> {
     Ok(())
 }
 
-/// Asks the official Claude app to quit, as its own Quit would: unsaved work is its to handle. Nothing about it is
-/// changed.
+/// Asks the official Claude app the card shows to quit, as its own Quit would: unsaved work is its to handle. Only
+/// that app: on Windows, not the other edition. Nothing about it is changed.
 pub fn quit_official(ctx: &Context) -> ApiResult<()> {
     let base = ctx.require_base()?;
-    ctx.quit_official(&base)?;
+    ctx.quit_base(&base)?;
     Ok(())
 }
 

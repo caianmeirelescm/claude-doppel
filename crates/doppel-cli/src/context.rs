@@ -325,6 +325,15 @@ impl Context {
         Ok(self.platform.quit_official(base)?)
     }
 
+    /// Asks the official app at `base` to quit, and only that one (or only prints that it would, in dry-run mode).
+    pub fn quit_base(&self, base: &BaseApp) -> Result<()> {
+        if self.dry_run {
+            println!("dry-run: quit {}", base.path.display());
+            return Ok(());
+        }
+        Ok(self.platform.quit_base(base)?)
+    }
+
     /// Posts a desktop notification (or only prints it, in dry-run mode). Failures are ignored: a
     /// notification is a courtesy.
     pub fn notify(&self, title: &str, message: &str) {

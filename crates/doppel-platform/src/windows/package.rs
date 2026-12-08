@@ -51,18 +51,21 @@ pub(super) fn parse_full_name(full_name: &str) -> Option<(String, Version)> {
 
 /// Whether `exe` is the main executable of a package of a Claude family, whatever its version.
 pub(super) fn is_claude_exe(exe: &Path) -> bool {
+    claude_exe_family(exe).is_some()
+}
+
+/// The family of the Claude package whose main executable is `exe`, or `None` when `exe` is not one.
+pub(super) fn claude_exe_family(exe: &Path) -> Option<String> {
     let named = |path: Option<&Path>, name: &str| {
         path.and_then(Path::file_name)
             .is_some_and(|n| n.eq_ignore_ascii_case(name))
     };
     let folder = exe.parent();
-    let package = folder.and_then(Path::parent);
-    named(Some(exe), "claude.exe")
-        && named(folder, "app")
-        && package
-            .and_then(Path::file_name)
-            .and_then(|n| parse_full_name(n.to_str()?))
-            .is_some_and(|(family, _)| FAMILIES.contains(&family.as_str()))
+    if !named(Some(exe), "claude.exe") || !named(folder, "app") {
+        return None;
+    }
+    let (family, _) = parse_full_name(folder?.parent()?.file_name()?.to_str()?)?;
+    FAMILIES.contains(&family.as_str()).then_some(family)
 }
 
 fn full_names(family: &str) -> Vec<String> {
@@ -151,6 +154,29 @@ pub(super) fn choose(mut packages: Vec<Package>, preferred: Option<&str>) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_family_is_read_from_the_folder_of_the_executable() {
+        let exe = |full: &str| {
+            PathBuf::from(r"C:\Program Files\WindowsApps")
+                .join(full)
+                .join("app")
+                .join("Claude.exe")
+        };
+        assert_eq!(
+            claude_exe_family(&exe("Claude_1.2.3.0_x64__pzs8sxrjxfjjc")).as_deref(),
+            Some("Claude_pzs8sxrjxfjjc")
+        );
+        assert_eq!(
+            claude_exe_family(&exe("AnthropicPBC.Claude_1.2.3.0_arm64__fnn82j28hfe8t")).as_deref(),
+            Some("AnthropicPBC.Claude_fnn82j28hfe8t")
+        );
+        // Another package, another file or another folder is not Claude.
+        assert_eq!(claude_exe_family(&exe("Other_1.0.0.0_x64__abc")), None);
+        let wrong_file = exe("Claude_1.2.3.0_x64__pzs8sxrjxfjjc").with_file_name("Helper.exe");
+        assert_eq!(claude_exe_family(&wrong_file), None);
+        assert!(is_claude_exe(&exe("Claude_1.2.3.0_x64__pzs8sxrjxfjjc")));
+    }
 
     fn package(family: &str, version: &str) -> Package {
         Package {
