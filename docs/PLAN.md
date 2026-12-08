@@ -245,8 +245,9 @@ Por padrão, as instâncias isolam só o login. O Claude Code e o Cowork embutid
 - **Card do Claude oficial (2026-12-07):** o Claude instalado aparece primeiro no grid como um card só de leitura,
   fora do limite de instâncias, com **Open** ou, enquanto está aberto, **Quit**, como os cards das instâncias. Nada
   nele é alterado e o `doppel list` continua listando só instâncias. No Windows, o card mostra e fecha só a edição
-  que ele exibe (download do site ou Microsoft Store, filtrada pela família do pacote); o login continua fechando
-  qualquer edição, porque o link `claude://` pode ir para qualquer uma.
+  que ele exibe (download do site ou Microsoft Store, filtrada pela família do pacote). O login do Windows não fecha
+  nada: ele abre a instância escolhida, e a pessoa entra com o código por e-mail ou colando o link, com os outros apps
+  abertos. Só o login do macOS fecha os outros apps antes, e lá existe um único app oficial.
 - **Proteção do repositório (2026-12-07):** um ruleset na `main` exige PR com os três `Gates` (macOS, Windows,
   Ubuntu) verdes e bloqueia force push e exclusão. Não exige aprovação, porque a conta que revisa os PRs não é
   colaboradora do repositório; a conta dona pode pular as regras. As tags `v*` não podem ser movidas nem apagadas.

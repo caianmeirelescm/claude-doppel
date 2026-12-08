@@ -520,8 +520,9 @@ pub trait Platform: Send + Sync {
     }
 
     /// Whether the official app at `base` runs, and only that one: the app Doppel shows and builds from.
-    /// [`Platform::is_official_running`] counts any official app (on Windows, either edition), which is what
-    /// sign-in needs. Where there is only one official app, both are the same.
+    /// [`Platform::is_official_running`] counts any official app (on Windows, either edition). Sign-in uses that one
+    /// where it quits the other apps first (macOS, which has a single official app); on Windows it quits nothing.
+    /// Where there is only one official app, both are the same.
     fn is_base_running(&self, base: &BaseApp) -> Result<bool> {
         self.is_official_running(base)
     }
