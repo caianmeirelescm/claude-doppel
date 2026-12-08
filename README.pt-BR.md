@@ -18,9 +18,6 @@ Rode várias instâncias isoladas do app **Claude Desktop** lado a lado no macOS
   <img src="docs/images/settings.png" alt="A página de configurações com a assinatura e o comando de terminal" width="49%">
 </p>
 
-> As capturas de tela mostram a interface rodando com dados de exemplo inventados (o backend de mentira do
-> repositório). Nenhuma conta, caminho ou certificado real aparece nelas.
-
 ## Aviso
 
 O Doppel for Claude é uma ferramenta comunitária não oficial. Ele não tem vínculo com a Anthropic, nem é endossado

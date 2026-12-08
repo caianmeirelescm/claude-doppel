@@ -18,9 +18,6 @@ Run several isolated instances of the **Claude Desktop** app side by side on mac
   <img src="docs/images/settings.png" alt="The settings page with signing and the terminal command" width="49%">
 </p>
 
-> The screenshots show the interface running on made-up sample data (the mock backend of the repository). No real
-> accounts, paths or certificates appear in them.
-
 ## Disclaimer
 
 Doppel for Claude is an unofficial community tool. It is not affiliated with, endorsed by or sponsored by
