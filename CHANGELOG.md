@@ -5,6 +5,8 @@ project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-07
+
 ### Added
 
 - The official Claude app comes first in the grid as a read-only card marked **Official app**, with its icon, version

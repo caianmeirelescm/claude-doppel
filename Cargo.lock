@@ -1049,7 +1049,7 @@ dependencies = [
 
 [[package]]
 name = "doppel-app"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "doppel-cli",
@@ -1075,7 +1075,7 @@ dependencies = [
 
 [[package]]
 name = "doppel-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1094,7 +1094,7 @@ dependencies = [
 
 [[package]]
 name = "doppel-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "directories",
@@ -1110,7 +1110,7 @@ dependencies = [
 
 [[package]]
 name = "doppel-icons"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ab_glyph",
  "base64 0.23.1",
@@ -1122,7 +1122,7 @@ dependencies = [
 
 [[package]]
 name = "doppel-launcher"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "doppel-core",
  "doppel-platform",
@@ -1137,7 +1137,7 @@ dependencies = [
 
 [[package]]
 name = "doppel-platform"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "doppel-core",
  "doppel-icons",
