@@ -19,6 +19,9 @@ uma por conta. O plano completo, com arquitetura, marcos (M0–M8) e verificaç�
 - O workflow de release (`.github/workflows/release.yml`) **publica** uma release sozinho quando um push na `main` traz uma
   versão (a dos três arquivos que `scripts/check-versions.mjs` confere) sem tag `v<versão>`: mergear um bump de versão é
   publicar. Por isso, bump de versão só com OK explícito do usuário. Uma tag `v*` empurrada à mão também dispara o workflow.
+- A `main` é protegida por um ruleset do GitHub: push direto é recusado, o merge exige PR com os três `Gates`
+  (macOS, Windows, Ubuntu) verdes, e force push e exclusão são bloqueados. Tags `v*` não podem ser movidas nem
+  apagadas. Nunca use `gh pr merge --admin` para pular essas regras.
 - Identidade git deste repo: conta `caianmeirelescm`, com o e-mail noreply do GitHub (já configurado no
   `.git/config` local). Não use outro e-mail.
 

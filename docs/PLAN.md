@@ -1,9 +1,12 @@
 # Doppel for Claude — gerenciador de instâncias do Claude Desktop
 
-> **Status (2026-12-02):** M0 a M6 concluídos e **v0.1.0 publicada** (PRs #1 e #2). Além do plano original: redesign
-> Liquid Glass seguindo as diretrizes do macOS 27 (`docs/DESIGN.md`), restauração de instâncias excluídas com os dados
-> mantidos, instalação em uma linha (`install.sh`) e release automática quando a versão muda. Pendências viram issues
-> no GitHub. Ver "Decisões tomadas durante a implementação" no fim deste documento.
+> **Status (2026-12-07):** M0 a M7 concluídos. Releases publicadas: **v0.1.0** (macOS), **v0.2.0** e **v0.2.1**
+> (estreia no Windows e ajustes), **v0.3.0** (o Doppel se atualiza sozinho) e **v0.4.0** (card do Claude oficial). A
+> atualização 0.3.0 → 0.4.0 de dentro do app foi testada de verdade no macOS e no Windows. Além do plano original:
+> redesign Liquid Glass seguindo as diretrizes do macOS 27 e Fluent no Windows (`docs/DESIGN.md`), restauração de
+> instâncias excluídas com os dados mantidos, instalação em uma linha (`install.sh` / `install.ps1`) e release
+> automática quando a versão muda. O M8 (Linux) segue no roadmap. Pendências viram issues no GitHub. Ver "Decisões
+> tomadas durante a implementação" no fim deste documento.
 
 ## Context
 
@@ -209,7 +212,7 @@ Por padrão, as instâncias isolam só o login. O Claude Code e o Cowork embutid
   8. Excluir com e sem manter os dados.
 - **Repositório:** o repo `caianmeirelescm/claude-doppel` está público, a CI passa nos três SOs, e o README foi seguido do zero numa conta de usuário limpa do macOS (instalar → criar instância → logar) sem passos faltando.
 
-## Decisões tomadas durante a implementação (2026-12-02)
+## Decisões tomadas durante a implementação (2026-12-02, atualizado em 2026-12-07)
 
 - **Assinatura:** o padrão é o certificado local "Doppel Local Signing" criado na máquina (validade de 20 anos);
   Apple Development é opcional; ad-hoc é o último recurso. Testado de verdade: as permissões de privacidade (TCC)
@@ -239,3 +242,14 @@ Por padrão, as instâncias isolam só o login. O Claude Code e o Cowork embutid
   abre o Settings já checando.
 - **Linux:** existe o Claude Desktop oficial para Linux em beta (`.deb`, Ubuntu/Debian); o porte usará atalhos
   `.desktop` com `--user-data-dir` (ver `docs/PORTING.md`).
+- **Card do Claude oficial (2026-12-07):** o Claude instalado aparece primeiro no grid como um card só de leitura,
+  fora do limite de instâncias, com **Open** ou, enquanto está aberto, **Quit**, como os cards das instâncias. Nada
+  nele é alterado e o `doppel list` continua listando só instâncias. No Windows, o card mostra e fecha só a edição
+  que ele exibe (download do site ou Microsoft Store, filtrada pela família do pacote); o login continua fechando
+  qualquer edição, porque o link `claude://` pode ir para qualquer uma.
+- **Proteção do repositório (2026-12-07):** um ruleset na `main` exige PR com os três `Gates` (macOS, Windows,
+  Ubuntu) verdes e bloqueia force push e exclusão. Não exige aprovação, porque a conta que revisa os PRs não é
+  colaboradora do repositório; a conta dona pode pular as regras. As tags `v*` não podem ser movidas nem apagadas.
+  Criar tag continua liberado: num repositório de conta pessoal o GitHub não aceita o app do GitHub Actions como
+  exceção, e o workflow de release precisa criar a tag (só a conta dona tem acesso de escrita). Relato privado de
+  vulnerabilidade (que o `SECURITY.md` já indicava) e alertas do Dependabot ligados.

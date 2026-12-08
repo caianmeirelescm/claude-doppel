@@ -134,6 +134,10 @@ These protect your own machine. They are not optional.
 Only a maintainer does this, and merging the release pull request publishes the release, so it needs the
 maintainer's explicit OK.
 
+`main` is protected by a repository ruleset: changes reach it only through a pull request whose three `Gates` checks
+(macOS, Windows and Ubuntu) pass, and force pushes and deletion are blocked. Release tags (`v*`) cannot be moved or
+deleted once they exist.
+
 1. Bump the version in the three places and keep them equal. `node scripts/check-versions.mjs` fails otherwise:
    - `version` under `[workspace.package]` in `Cargo.toml` (then `cargo check` updates `Cargo.lock`);
    - `version` in `app/package.json`;
@@ -148,8 +152,9 @@ maintainer's explicit OK.
    `Doppel-for-Claude_<version>_x64-setup.exe` and `..._arm64-setup.exe`, tests `install.sh` and `install.ps1` against
    those files, writes one `SHA256SUMS.txt`, and publishes the GitHub Release (the tag `vX.Y.Z` is created on the merge commit). A version that already has a tag
    is skipped, so ordinary merges release nothing.
-5. Check the published release: `install.sh`, `install.ps1` (which install the latest release) and the `.dmg`, on a clean user
-   account if you can.
+5. Check the published release: update the previous version from inside the app (Settings > Doppel for Claude, or
+   **Check for Updates…** in the macOS menu bar), then `install.sh`, `install.ps1` (which install the latest release)
+   and the `.dmg`, on a clean user account if you can.
 
 You can also start the workflow by hand from the Actions tab (`workflow_dispatch`): on `main` it behaves like a push;
 on another branch it only builds and uploads the files as a workflow artifact (a dry run). A `vX.Y.Z` tag pushed by
