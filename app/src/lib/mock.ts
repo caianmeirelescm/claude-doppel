@@ -248,6 +248,8 @@ export interface MockControl {
   holdSetup: Promise<void> | null;
   /** When set, `preview_icon` waits for it (to inspect the loading state of the preview). */
   holdPreview: Promise<void> | null;
+  /** How many of the next `preview_icon` calls fail (a slow first start, for example). */
+  failPreviews: number;
   /** What `~/.local/bin/doppel` is at the start (`reset` puts it back to not installed). */
   cliLink: CliLinkState;
   /** Whether `~/.local/bin` is on the PATH. */
@@ -319,6 +321,7 @@ class MockBackend {
       failSetup: null,
       holdSetup: null,
       holdPreview: null,
+      failPreviews: 0,
       running: null,
       cliLink: { state: "not_installed" },
       cliOnPath: true,
@@ -344,6 +347,7 @@ class MockBackend {
     this.control.failSetup = null;
     this.control.holdSetup = null;
     this.control.holdPreview = null;
+    this.control.failPreviews = 0;
     this.control.running = null;
     this.control.cliLink = { state: "not_installed" };
     this.control.cliOnPath = true;
@@ -590,6 +594,10 @@ class MockBackend {
         return PRESETS.map((p) => ({ ...p }));
       case "preview_icon":
         await this.control.holdPreview;
+        if (this.control.failPreviews > 0) {
+          this.control.failPreviews -= 1;
+          throw err("failed", "The icon could not be rendered.");
+        }
         return this.preview(args.spec as IconSpec);
       case "pick_base_app":
         return this.pickBase(args.path as string);
