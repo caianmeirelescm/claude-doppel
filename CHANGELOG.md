@@ -5,6 +5,12 @@ project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+- An instance icon that failed to render (for example during the slow first start of a freshly installed Doppel on
+  macOS) showed a blank placeholder until the app was reopened. It is now tried again, after 4 seconds and then after
+  longer and longer waits, up to a minute.
+
 ## [0.3.0] — 2026-12-07
 
 ### Added
