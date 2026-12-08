@@ -98,7 +98,10 @@ Any failure aborts and keeps the previous version of the instance.
 7. **Verify.** `codesign --verify --deep --strict`, `Claude-bin` must satisfy the bundle's designated requirement
    (`codesign -v -R=<DR>`), and an optional smoke test starts each binary as a bare subprocess to make sure macOS
    does not kill it.
-8. **Swap.** The old app goes to the Trash and the new one is renamed into place.
+8. **Swap.** The new app takes the old one's place in one step (`renamex_np` with `RENAME_SWAP`), and the old app goes
+   to the Trash as an APFS clone, after which the old folder itself is removed. A pinned Dock item follows its app by
+   file identity: trashing the old folder itself made the Dock point at the copy in the Trash and show the rebuilt
+   app as a second icon.
 9. **Register.** `lsregister` and a Dock refresh (only for `/Applications` and `~/Applications`).
 10. **Done.** `built_from_version` is saved in the store.
 

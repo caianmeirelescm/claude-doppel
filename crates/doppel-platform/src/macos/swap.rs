@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use doppel_core::{Error, Result};
 use trash::macos::{DeleteMethod, TrashContextExtMacos};
 
+use super::copy::clone_tree;
+
 /// Where deleted apps and data go. The real one is the user's Trash; tests inject [`MoveToDir`] so they never
 /// fill it with 600 MB apps.
 pub trait Trasher: Send + Sync + Debug {
@@ -52,7 +54,7 @@ impl Trasher for MoveToDir {
     }
 }
 
-/// Puts `new` at `final_path`. A previous app at `final_path` goes to `trasher`.
+/// Puts `new` at `final_path`. A previous app at `final_path` goes to `trasher` (see [`retire`]).
 ///
 /// When `final_path` exists, both folders are exchanged in one step with `renamex_np(RENAME_SWAP)`, so there is no
 /// moment without an app there; the old app then sits at `new`'s path and is trashed. Where the file system lacks
@@ -70,7 +72,7 @@ pub fn swap_in(new: &Path, final_path: &Path, trasher: &dyn Trasher) -> Result<V
         Err(code) if code == libc::EINVAL || code == libc::ENOTSUP => {
             rename_aside(new, final_path)?;
             // `new` is gone (it is the final app now); the old app is at the aside path.
-            return trash_aside(&aside_path(final_path), trasher);
+            return Ok(retire(&aside_path(final_path), final_path, trasher));
         }
         Err(code) => {
             return Err(Error::io(
@@ -80,13 +82,46 @@ pub fn swap_in(new: &Path, final_path: &Path, trasher: &dyn Trasher) -> Result<V
         }
     }
     // The old app is now at `new`.
-    match trasher.trash(new) {
-        Ok(()) => Ok(Vec::new()),
-        Err(e) => Ok(vec![format!(
-            "the new app is in place, but the old one could not be moved to the Trash and was left at {}: {e}",
-            new.display()
-        )]),
+    Ok(retire(new, final_path, trasher))
+}
+
+/// Sends the old app, now at `old`, to the Trash: a clone of it, and then the folder itself is removed.
+///
+/// A pinned Dock item follows its app by file identity, not by path. Trashing the old folder itself keeps its
+/// identity, so after a rebuild the Dock would point at the copy in the Trash and show the new app, when it runs,
+/// as a second icon. A clone (`cp -c`, nearly free on APFS) is a new file, so the Dock finds nothing by identity and
+/// goes back to the path, where the new app is. When the clone cannot be made, the old folder itself is trashed, as
+/// before. Returns warnings; the new app is in place either way.
+fn retire(old: &Path, final_path: &Path, trasher: &dyn Trasher) -> Vec<String> {
+    let stem = final_path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let clone = final_path.with_file_name(format!(".{stem}.doppel-replaced.app"));
+    if clone.symlink_metadata().is_err() && clone_tree(old, &clone).is_ok() {
+        if let Err(e) = trasher.trash(&clone) {
+            let _ = fs::remove_dir_all(&clone);
+            return vec![not_trashed(old, &e)];
+        }
+        return match fs::remove_dir_all(old) {
+            Ok(()) => Vec::new(),
+            Err(e) => vec![format!(
+                "the new app is in place and a copy of the old one is in the Trash, but {} could not be removed: {e}",
+                old.display()
+            )],
+        };
     }
+    match trasher.trash(old) {
+        Ok(()) => Vec::new(),
+        Err(e) => vec![not_trashed(old, &e)],
+    }
+}
+
+fn not_trashed(old: &Path, e: &Error) -> String {
+    format!(
+        "the new app is in place, but the old one could not be moved to the Trash and was left at {}: {e}",
+        old.display()
+    )
 }
 
 fn aside_path(final_path: &Path) -> PathBuf {
@@ -113,16 +148,6 @@ fn rename_aside(new: &Path, final_path: &Path) -> Result<()> {
         return Err(Error::io(final_path, e));
     }
     Ok(())
-}
-
-fn trash_aside(aside: &Path, trasher: &dyn Trasher) -> Result<Vec<String>> {
-    match trasher.trash(aside) {
-        Ok(()) => Ok(Vec::new()),
-        Err(e) => Ok(vec![format!(
-            "the new app is in place, but the old one could not be moved to the Trash and was left at {}: {e}",
-            aside.display()
-        )]),
-    }
 }
 
 /// `renamex_np(a, b, RENAME_SWAP)`; `Err` carries the errno.
@@ -171,16 +196,42 @@ mod tests {
         assert!(!dir.path().join("trash").exists());
     }
 
+    fn inode(path: &Path) -> u64 {
+        use std::os::unix::fs::MetadataExt;
+        fs::metadata(path).unwrap().ino()
+    }
+
+    /// The one item in the fake Trash.
+    fn trashed(dir: &Path) -> PathBuf {
+        let items: Vec<PathBuf> = fs::read_dir(dir.join("trash"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(items.len(), 1, "{items:?}");
+        items.into_iter().next().unwrap()
+    }
+
     #[test]
-    fn rebuild_exchanges_and_trashes_the_old_app() {
+    fn rebuild_exchanges_and_trashes_a_copy_of_the_old_app() {
         let dir = tempfile::tempdir().unwrap();
         let final_path = app(dir.path(), "X.app", "old");
+        let old_identity = inode(&final_path);
         let new = app(dir.path(), ".X.doppel-tmp.app", "new");
         let trash = MoveToDir(dir.path().join("trash"));
         assert!(swap_in(&new, &final_path, &trash).unwrap().is_empty());
         assert_eq!(marker(&final_path), "new");
         assert!(!new.exists(), "the temporary path is free again");
-        assert_eq!(marker(&dir.path().join("trash/.X.doppel-tmp.app")), "old");
+        // The old app is in the Trash, but not as the folder a pinned Dock item follows by identity.
+        let in_trash = trashed(dir.path());
+        assert_eq!(marker(&in_trash), "old");
+        assert_ne!(inode(&in_trash), old_identity);
+        // Nothing is left next to the app.
+        let mut names: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["X.app", "trash"]);
     }
 
     #[test]
@@ -191,12 +242,12 @@ mod tests {
         rename_aside(&new, &final_path).unwrap();
         assert_eq!(marker(&final_path), "new");
         let trash = MoveToDir(dir.path().join("trash"));
-        assert!(
-            trash_aside(&aside_path(&final_path), &trash)
-                .unwrap()
-                .is_empty()
-        );
-        assert_eq!(marker(&dir.path().join("trash/.X.doppel-old.app")), "old");
+        let old_identity = inode(&aside_path(&final_path));
+        assert!(retire(&aside_path(&final_path), &final_path, &trash).is_empty());
+        let in_trash = trashed(dir.path());
+        assert_eq!(marker(&in_trash), "old");
+        assert_ne!(inode(&in_trash), old_identity);
+        assert!(!aside_path(&final_path).exists());
     }
 
     #[test]
@@ -225,6 +276,8 @@ mod tests {
         assert_eq!(warnings.len(), 1);
         assert_eq!(marker(&final_path), "new");
         assert_eq!(marker(&new), "old");
+        // The copy made for the Trash does not stay behind.
+        assert!(!dir.path().join(".X.doppel-replaced.app").exists());
     }
 
     #[test]

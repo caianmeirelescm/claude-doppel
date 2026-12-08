@@ -529,6 +529,7 @@ O que foi conferido no Windows, e como, está registrado em [docs/spikes/m7-wind
 | ------- | ----------- |
 | As permissões de privacidade são pedidas de novo depois de um rebuild | A instância foi assinada ad-hoc ou com outra identidade. Confira Settings > Signing ou `doppel signing status`. Use o Doppel Local Signing, faça o rebuild e conceda a permissão mais uma vez. |
 | O ícone não mudou | Faça o rebuild da instância. Se o Dock ainda mostrar o antigo, remova o item do Dock e abra a instância de novo (o macOS guarda ícones em cache). O Doppel remove o `CFBundleIconName` para você; não o adicione de volta. |
+| O Dock mostra dois ícones de uma instância depois de um rebuild | Corrigido na próxima versão (o Doppel mandava a cópia antiga para a Lixeira e o ícone fixado ia junto com ela). Remova do Dock o ícone fixado, depois clique com o botão direito no que está aberto e escolha **Opções > Manter no Dock**. |
 | "Unable to find helper app" | O `CFBundleName` de uma cópia foi alterado (à mão ou por outra ferramenta). Faça o rebuild da instância com o Doppel. |
 | O login foi para o app errado | Links `claude://` vão para o Claude que estiver aberto. Feche todos os apps Claude e use **Sign in** (ou `doppel login <instance>`), que fecha os outros para você. |
 | Uma instância não abre depois que o Claude atualizou | Rode `doppel doctor`. Depois `doppel rebuild <instance>` (ou **Update** no app). |
