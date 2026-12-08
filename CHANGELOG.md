@@ -5,6 +5,13 @@ project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+- macOS: after an instance was rebuilt (for example after Claude updated), an instance kept in the Dock showed a second
+  icon while it ran, and its pinned icon pointed at the old copy in the Trash. The old copy now goes to the Trash as a
+  clone, so the pinned icon stays on the rebuilt app. An icon that is already duplicated is fixed by removing the
+  pinned one from the Dock and choosing **Keep in Dock** on the running one.
+
 ## [0.4.0] — 2026-12-07
 
 ### Added
